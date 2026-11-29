@@ -10,9 +10,12 @@ export async function keepJarvisAwake(): Promise<string> {
   if (!key) return 'skipped: JARVIS_SUPABASE_KEY not set'
   // New sb_publishable_ keys go in apikey only; old eyJ anon keys also as the Bearer.
   const headers: Record<string, string> = key.startsWith('sb_') ? { apikey: key } : { apikey: key, Authorization: `Bearer ${key}` }
-  const [auth, rest] = await Promise.all([
+  // A real database query: public.keep_awake() just returns now() (made 29 Nov 2026,
+  // after the health check alone didn't count as activity and Supabase warned again).
+  const [auth, db] = await Promise.all([
     fetch(`${URL}/auth/v1/health`, { headers }).then(r => r.status).catch(() => 0),
-    fetch(`${URL}/rest/v1/`, { headers }).then(r => r.status).catch(() => 0),
+    fetch(`${URL}/rest/v1/rpc/keep_awake`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.status).catch(() => 0),
   ])
-  return `auth ${auth}, rest ${rest}`
+  if (db !== 200) console.error(`[CFO] Jarvis keep-awake query answered ${db}`)
+  return `auth ${auth}, db ${db}`
 }

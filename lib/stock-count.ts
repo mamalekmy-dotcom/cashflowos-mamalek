@@ -26,6 +26,16 @@ export function openCountMonth(today: string): string | null {
   return m && m >= FIRST_COUNT ? m : null
 }
 
+// A practice count: app_settings 'count_demo' = { month: '2026-11', users: [21] } opens
+// that month's count for those logins only (no reminders). Delete the row to end it.
+export async function countMonthFor(userId: number, today: string): Promise<string | null> {
+  const open = openCountMonth(today)
+  if (open) return open
+  const { data } = await supabase.from('app_settings').select('value').eq('key', 'count_demo').maybeSingle()
+  const v = data?.value as { month?: string; users?: number[] } | undefined
+  return v?.month && (v.users ?? []).includes(userId) ? v.month : null
+}
+
 export type CountRow = SheetCountItem & {
   qty: number | null; by: string | null; at: string | null
   optional: boolean      // nothing at the start of the month and nothing bought: 0 unless someone sees some

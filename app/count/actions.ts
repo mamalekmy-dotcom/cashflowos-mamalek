@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { accessLevel } from '@/lib/access'
 import { getCurrentUser } from '@/lib/auth'
 import { todayISO } from '@/lib/records'
-import { finalQty, loadCount, openCountMonth } from '@/lib/stock-count'
+import { countMonthFor, finalQty, loadCount } from '@/lib/stock-count'
 import { syncStockSheet } from '@/lib/stock-import'
 import { repairMonth, writeClosing } from '@/lib/stock-sheet'
 import { supabase } from '@/lib/supabase'
@@ -23,7 +23,7 @@ export async function saveCount(month: string, row: number, item: string, sectio
   if (!user || accessLevel(user, '/count') !== 'edit') return { ok: false, message: 'No access.' }
   if (!MONTH.test(month) || !Number.isInteger(row)) return { ok: false, message: 'Bad item.' }
   if (user.role !== 'owner') {
-    if (openCountMonth(todayISO()) !== month) return { ok: false, message: 'This count is closed.' }
+    if ((await countMonthFor(user.id, todayISO())) !== month) return { ok: false, message: 'This count is closed.' }
     // No section given = they may count every section.
     const { data } = await supabase.from('stock_count_sections').select('section').eq('user_id', user.id)
     if (data?.length && !data.some(d => d.section === section)) return { ok: false, message: 'This section is not yours to count.' }

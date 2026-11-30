@@ -59,4 +59,5 @@ export const writeClosing = (ym: string, counts: { row: number; name: string; qt
   call<{ tab: string; written: number; missing: string[]; carried: number }>('writeClosing', { ym, counts })
 export const repairMonth = (ym: string) => call<{ tab: string; sums: number; opens: number }>('repairMonth', { ym })
 // A new year's workbook ("Stock 2027"), copied from last year with only January left.
+export const clearClosing = (ym: string) => call<{ tab: string; cleared: number }>('clearClosing', { ym })
 export const newYearBook = (year: number) => call<{ id: string; existed: boolean; url: string; from?: string }>('newYear', { year })

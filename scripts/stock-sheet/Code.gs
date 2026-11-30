@@ -42,7 +42,7 @@ function doPost(e) {
     const secret = PropertiesService.getScriptProperties().getProperty('BOT_SECRET')
     if (!secret || req.secret !== secret) return out({ ok: false, error: 'forbidden' })
     ACTIVE_YM = /^\d{4}-\d{2}/.test(String(req.ym || '')) ? req.ym.slice(0, 7) : /^\d{4}-\d{2}/.test(String(req.date || '')) ? req.date.slice(0, 7) : todayYm()
-    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing, repairMonth, newYear, stockYears }[req.action]
+    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing, repairMonth, newYear, stockYears, clearClosing }[req.action]
     if (!run) return out({ ok: false, error: 'unknown action' })
     const lock = LockService.getScriptLock()
     lock.waitLock(25000)
@@ -251,6 +251,19 @@ function syncOpening(req) {
     if (typeof v === 'number') { stock.getRange(it.row, COL.open).setValue(v); filled++ } else blank++
   })
   return { filled, blank }
+}
+
+// Undo a practice count: empty a month's CLOSING quantities again (formulas kept).
+function clearClosing(req) {
+  const stock = bookFor(req.ym).getSheetByName(tabsFor(req.ym).stock)
+  if (!stock) throw new Error(`No ${tabsFor(req.ym).stock} tab`)
+  const range = stock.getRange(1, COL.close, totalRow(stock) - 1, 1)
+  const f = range.getFormulas()
+  const out = range.getValues().map((r, i) => [f[i][0] || r[0]])
+  let cleared = 0
+  readItems(stock).forEach(it => { if (out[it.row - 1][0] !== '' && !f[it.row - 1][0]) { out[it.row - 1] = ['']; cleared++ } })
+  range.setValues(out)
+  return { tab: stock.getName(), cleared }
 }
 
 // ------------------------------------------------------------------ new year workbook

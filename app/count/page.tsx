@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation'
 import { accessLevel } from '@/lib/access'
 import { getCurrentUser } from '@/lib/auth'
 import { rm, todayISO } from '@/lib/records'
-import { closingValue, finalQty, lastDayOf, loadCount, monthLabel, openCountMonth, ymShift } from '@/lib/stock-count'
+import { closingValue, countMonthFor, finalQty, lastDayOf, loadCount, monthLabel, ymShift } from '@/lib/stock-count'
 import { supabase } from '@/lib/supabase'
 import { ApproveBar, CountList, SectionCounters, type Item } from './CountForms'
 
@@ -20,7 +20,7 @@ export default async function StockCount({ searchParams }: { searchParams: Promi
   if (!user) redirect('/login')
   const owner = user.role === 'owner'
   const today = todayISO()
-  const open = openCountMonth(today)
+  const open = await countMonthFor(user.id, today)
   const asked = (await searchParams).m
   const month = owner && asked && /^\d{4}-\d{2}$/.test(asked) ? asked : open ?? (owner ? today.slice(0, 7) : null)
 

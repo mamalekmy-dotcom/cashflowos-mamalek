@@ -4,7 +4,7 @@ import { breakAllowance, hoursText, stateOf } from '@/lib/clock'
 import { crewContext, monthPunches, shiftText, weekRoster } from '@/lib/crew'
 import { rm, todayISO } from '@/lib/records'
 import { accessLevel } from '@/lib/access'
-import { openCountMonth } from '@/lib/stock-count'
+import { countMonthFor } from '@/lib/stock-count'
 import type { Dict } from '@/lib/i18n'
 import { glance, type Glance } from '@/lib/manager'
 import { supabase } from '@/lib/supabase'
@@ -29,7 +29,7 @@ export default async function Home() {
   const shiftPunches = now.shiftStart ? (recent ?? []).filter(p => p.punched_at >= now.shiftStart!) : []
   const manager = user.role === 'manager'
   // Count day (last day of the month, into the first week): a Stock count tile for crew who have it.
-  const countOpen = Boolean(openCountMonth(today)) && accessLevel(user, '/count') === 'edit'
+  const countOpen = accessLevel(user, '/count') === 'edit' && Boolean(await countMonthFor(user.id, today))
   const g = manager ? await glance(today) : null
 
   return (

@@ -42,7 +42,7 @@ function doPost(e) {
     const secret = PropertiesService.getScriptProperties().getProperty('BOT_SECRET')
     if (!secret || req.secret !== secret) return out({ ok: false, error: 'forbidden' })
     ACTIVE_YM = /^\d{4}-\d{2}/.test(String(req.ym || '')) ? req.ym.slice(0, 7) : /^\d{4}-\d{2}/.test(String(req.date || '')) ? req.date.slice(0, 7) : todayYm()
-    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing, repairMonth, newYear, stockYears, clearClosing }[req.action]
+    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing, repairMonth, newYear, stockYears, clearClosing, addSupplier, monthCheck }[req.action]
     if (!run) return out({ ok: false, error: 'unknown action' })
     const lock = LockService.getScriptLock()
     lock.waitLock(25000)
@@ -595,6 +595,59 @@ function writeReceipt(req) {
   ])
   logSheet.getRange(logSheet.getLastRow() + 1, 1, rows.length, LOG_HEADERS.length).setValues(rows)
   return { duplicate: false, link, wrote: cells.length }
+}
+
+// A supplier the sheet has never seen: a new Purchase column just before OTHERS, in the
+// bill's month and every later month that already has a tab (this year and next), with
+// its own =SUM total under it. Months made later copy it from the month before.
+function addSupplier(req) {
+  const name = clean(req.name).toUpperCase().slice(0, 60)
+  if (!name) throw new Error('No supplier name')
+  ensureMonth({ ym: req.ym })
+  const added = []
+  let ym = req.ym
+  for (let i = 0; i < 14 && hasBook(ym); i++) {
+    const purchase = bookFor(ym).getSheetByName(tabsFor(ym).purchase)
+    if (!purchase) break
+    const list = readSuppliers(purchase)
+    if (!list.some(s => same(s.name, name))) {
+      const others = list.find(s => same(s.name, 'OTHERS'))
+      const col = others ? others.col : list[list.length - 1].col + 1
+      purchase.insertColumnBefore(col)
+      purchase.getRange(SUPPLIER_ROW, col).setValue(name)
+      const totalAt = PURCHASE_LAST_ROW + 1
+      purchase.getRange(totalAt, col - 1).copyTo(purchase.getRange(totalAt, col))
+      added.push(tabsFor(ym).purchase)
+    }
+    const [y, m] = ym.split('-').map(Number)
+    ym = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+  }
+  return { name, added }
+}
+
+// The morning check: every bill in this month's Receipt Log (key + total) and the
+// Purchase tab's total, so the app can prove its bills and the sheet agree.
+function monthCheck(req) {
+  const ym = req.ym
+  const bills = {}
+  const logSheet = tab(LOG_TAB, LOG_HEADERS)
+  if (logSheet.getLastRow() > 1) {
+    const vals = logSheet.getRange(2, 1, logSheet.getLastRow() - 1, LOG_HEADERS.length).getValues()
+    vals.forEach(r => {
+      const d = r[1] instanceof Date ? isoDate(r[1]) : clean(r[1]).slice(0, 10)
+      const key = clean(r[LOG_HEADERS.length - 1])
+      if (d.slice(0, 7) === ym && key && !bills[key]) bills[key] = { key, date: d, supplier: clean(r[2]), total: Number(r[10]) || 0 }
+    })
+  }
+  const purchase = bookFor(ym).getSheetByName(tabsFor(ym).purchase)
+  let purchaseTotal = 0
+  if (purchase) {
+    const cols = readSuppliers(purchase).map(s => s.col)
+    const n = PURCHASE_LAST_ROW - PURCHASE_FIRST_ROW + 1
+    const grid = purchase.getRange(PURCHASE_FIRST_ROW, 1, n, purchase.getLastColumn()).getValues()
+    grid.forEach(row => cols.forEach(c => { const v = row[c - 1]; if (typeof v === 'number') purchaseTotal += v }))
+  }
+  return { bills: Object.values(bills), purchaseTotal: Math.round(purchaseTotal * 100) / 100, hasTab: Boolean(purchase) }
 }
 
 // Undo a recorded bill (the app's Undo button): take its quantities back off the stock

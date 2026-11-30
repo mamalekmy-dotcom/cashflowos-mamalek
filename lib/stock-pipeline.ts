@@ -8,7 +8,8 @@ import {
   NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, perUnit,
   type Bill, type Context, type Spike,
 } from './stock-logic'
-import { sheetContext, addAlias, setPrice, writeReceipt, removeReceipt, stockConfigured } from './stock-sheet'
+import { sheetContext, addAlias, addSupplierColumn, setPrice, writeReceipt, removeReceipt, stockConfigured } from './stock-sheet'
+import { lockedReason } from './bill-safety'
 import { categories, categoryKeyboard } from './expenses'
 import { alertIfAiDown } from './notify'
 import { billToDrive, dropFromDrive } from './invoice-drive'
@@ -22,7 +23,7 @@ type Sender = { chatId: number; approvalChat: number; name: string; fromId: unkn
 // A Telegram bill carries its fileId and message; a Scan bill its file in the vault bucket.
 // `expense` is the Management Report category for the bill's Others lines, once picked.
 // `dupOf` is the look-alike bill the owner is asked about; `dupOk` once they say it's a real second bill.
-type Draft = { bill: Bill; fileId?: string; storagePath?: string; scanDocId?: number; mime: string; sender: Sender; msg?: any; expense?: string; dupOf?: string; dupOk?: boolean; driveId?: string; driveLink?: string }
+type Draft = { bill: Bill; fileId?: string; storagePath?: string; scanDocId?: number; mime: string; sender: Sender; msg?: any; expense?: string; dupOf?: string; dupOk?: boolean; driveId?: string; driveLink?: string; autoAdded?: boolean }
 
 const OTHERS = 'OTHERS'
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -112,6 +113,16 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
     return "Couldn't read the bill. Please take the photo again, showing the whole bill."
   }
 
+  // A bill dated in a locked month (November 2026 keyed by hand, or a closed count) would
+  // double up or change a finished COGS. Refuse it before anything is saved.
+  const locked = bill.date ? await lockedReason(ymOf(bill.date)) : null
+  if (locked) {
+    if (draftId) await closeDraft(draftId)
+    await dropFromDrive(draft.driveId)
+    await sendMessage(sender.chatId, `🔒 ${esc(bill.supplier)} ${esc(bill.invoice || '')} is dated ${shown(bill.date)}. ${locked}, so I recorded nothing. Give the paper bill to Eric.`)
+    return `Not recorded: ${locked}. Give the paper bill to Eric.`
+  }
+
   // What past bills taught us: put a one-character misread of this supplier's usual
   // invoice prefix right (SG25-151219 → SG26-151219) before checking for duplicates.
   const history = await pastBills().catch(e => { console.error('[CFO] bill history failed:', e); return [] })
@@ -171,6 +182,12 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   }
 
   const supplier = matchSupplier(ctx, bill.supplier)
+  // A clearly new supplier (a real printed name sharing no word with any column) gets its
+  // own Purchase column automatically. A name close to an existing one still asks.
+  if (!supplier && !draft.autoAdded && isNewSupplier(bill.supplier, ctx)) {
+    const added = await addNewSupplier(bill.date || today, bill.supplier, draft).catch(e => { console.error('[CFO] auto-add supplier failed:', e); return false })
+    if (added) return advance({ ...draft, autoAdded: true }, draftId)
+  }
   if (!supplier) {
     const id = draftId ?? (await saveDraft(draft))
     if (id) await askSupplier(id, draft, ctx)
@@ -252,6 +269,7 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
     payload,
     chatId: sender.approvalChat,
     text,
+    expiresInH: BILL_OPEN_H,
     extraRows: id => sheetPriceRow(id, sheetPrices),
   })
   if (row && sender.approvalChat !== sender.chatId) {
@@ -432,7 +450,7 @@ function card(supplier: string, bill: Bill, lines: (Bill['lines'][number] & { it
 }
 
 async function saveDraft(draft: Draft): Promise<number | null> {
-  const row = await propose({ agentKey: 'stock-draft', idempotencyKey: `stockdraft:${randomUUID()}`, payload: draft, expiresInH: 72 })
+  const row = await propose({ agentKey: 'stock-draft', idempotencyKey: `stockdraft:${randomUUID()}`, payload: draft, expiresInH: BILL_OPEN_H })
   if (!row) await sendMessage(draft.sender.chatId, '⚠️ I could not hold that receipt for checking. Please send it again.')
   return row?.id ?? null
 }
@@ -487,6 +505,7 @@ async function askSupplier(id: number, draft: Draft, ctx: Context): Promise<void
     `${aboutBill(draft)}\n\n🏷 New supplier: <b>${esc(bill.supplier || 'name not readable')}</b>. Which Purchase column is this?`,
     rows([
       ...guess.map(name => ({ text: name.slice(0, 40), callback_data: `sms:${id}:k${column(name)}` })),
+      ...(bill.supplier && !bill.supplier.startsWith('No name') ? [{ text: `➕ New supplier: ${bill.supplier}`.slice(0, 40), callback_data: `sms:${id}:n` }] : []),
       { text: 'OTHERS column', callback_data: `sms:${id}:o` },
       { text: 'Not a stock purchase', callback_data: `sms:${id}:x` },
       { text: '🛑 Cancel this bill', callback_data: `sms:${id}:c` },
@@ -657,6 +676,12 @@ export async function answerStockQuestion(data: string): Promise<{ toast: string
       await sendMessage(draft.sender.approvalChat, '🛑 Cancelled. Nothing was recorded.')
       return { toast: 'Cancelled.' }
     }
+    if (a === 'n') {
+      const added = await addNewSupplier(draft.bill.date || todayISO(), draft.bill.supplier, draft)
+      if (!added) return { toast: 'Could not add the column. Try again.' }
+      await advance({ ...draft, autoAdded: true }, id)
+      return { toast: 'New supplier column added.' }
+    }
     // Older buttons carry a place in the word-match list instead of a column.
     const target = a === 'o' ? OTHERS
       : a.startsWith('k') ? ctx.suppliers.find(s => `k${s.col}` === a)?.name
@@ -695,7 +720,29 @@ async function scanBase64(path: string): Promise<string | null> {
   return Buffer.from(await data.arrayBuffer()).toString('base64')
 }
 
+// Bills stay open this long for a question or an Approve (was 1–3 days; 12 November
+// bills ran out quietly). The 9am brief lists what's still waiting.
+const BILL_OPEN_H = 168
+
+const isNewSupplier = (name: string, ctx: Context) =>
+  Boolean(name) && !name.startsWith('No name') && normal(name).length >= 3 &&
+  candidates(name, ctx.suppliers.map(s => s.name)).length === 0
+
+// A new Purchase column for this supplier, remembered for the printed name, and the owner told.
+async function addNewSupplier(date: string, printed: string, draft: Draft): Promise<boolean> {
+  const res = await addSupplierColumn(ymOf(date), printed)
+  if (!res?.name) return false
+  await addAlias('supplier', printed, res.name).catch(e => console.error('[CFO] supplier alias failed:', e))
+  if (res.added.length) {
+    await sendMessage(draft.sender.approvalChat, `➕ <b>New supplier added:</b> ${esc(res.name)}\nIts own column is now in ${esc(res.added.join(', '))}, just before OTHERS.\n${aboutBill(draft)}`)
+  }
+  return true
+}
+
 export async function recordReceipt(p: any) {
+  // Last guard: a card approved after its month was locked must not write.
+  const locked = p.date ? await lockedReason(ymOf(p.date)) : null
+  if (locked) throw new Error(`${locked}: not recorded. Give the paper bill to Eric.`)
   // Saved to Drive on upload: the sheet just links to it. Older bills still send the photo.
   const base64 = p.driveLink ? null : p.storagePath ? await scanBase64(p.storagePath) : p.fileId ? await fileBase64(p.fileId) : null
   const res = await writeReceipt({

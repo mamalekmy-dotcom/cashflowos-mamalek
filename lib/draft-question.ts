@@ -43,6 +43,7 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
         id, kind: 'supplier', ask: `Which Purchase column is "${bill.supplier || 'name not readable'}"?`,
         choices: [
           ...ctx.suppliers.filter(s => s.name !== 'OTHERS').map(s => ({ value: `sms:${id}:k${s.col}`, label: s.name, top: candidates(bill.supplier || '', ctx.suppliers.map(x => x.name), 5).includes(s.name) })),
+          ...(bill.supplier && !String(bill.supplier).startsWith('No name') ? [{ value: `sms:${id}:n`, label: `➕ New supplier: ${bill.supplier}`, top: true }] : []),
           { value: `sms:${id}:o`, label: 'OTHERS column' },
         ],
       })

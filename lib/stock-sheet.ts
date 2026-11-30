@@ -61,3 +61,8 @@ export const repairMonth = (ym: string) => call<{ tab: string; sums: number; ope
 // A new year's workbook ("Stock 2027"), copied from last year with only January left.
 export const clearClosing = (ym: string) => call<{ tab: string; cleared: number }>('clearClosing', { ym })
 export const newYearBook = (year: number) => call<{ id: string; existed: boolean; url: string; from?: string }>('newYear', { year })
+// A supplier the sheet hasn't seen: its own Purchase column before OTHERS (this month and later).
+export const addSupplierColumn = (ym: string, name: string) => call<{ name: string; added: string[] }>('addSupplier', { ym, name })
+// The morning match check: the month's Receipt Log bills and its Purchase tab total.
+export const monthCheck = (ym: string) =>
+  call<{ bills: { key: string; date: string; supplier: string; total: number }[]; purchaseTotal: number; hasTab: boolean }>('monthCheck', { ym })

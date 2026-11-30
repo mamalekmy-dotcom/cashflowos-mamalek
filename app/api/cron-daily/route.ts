@@ -148,6 +148,11 @@ export async function GET(req: Request) {
     ).catch(e => console.error('[CFO] auto bills list failed:', e))
   }
 
+  // Bills not recorded yet (and any that ran out of time), then the app vs sheet match check.
+  if (process.env.OWNER_CHAT_ID?.trim()) {
+    await import('@/lib/bill-safety').then(m => m.morningBillCheck(today, process.env.OWNER_CHAT_ID!.trim())).catch(e => console.error('[CFO] bill check failed:', e))
+  }
+
   // ③ SWEEP the scheduled agents — CREATE proposals only (they pass through ASK).
   const owner = process.env.OWNER_CHAT_ID?.trim()
   let created = 0

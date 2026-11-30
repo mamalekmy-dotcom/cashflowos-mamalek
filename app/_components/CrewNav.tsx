@@ -5,7 +5,7 @@ import { useState } from 'react'
 import type { Dict } from '@/lib/i18n'
 
 // The phone bar for everyone except owners, like Escor: Home · Chat · (+) · Tasks · Me.
-// (+) opens Quick actions: scan a document, new claim, report a problem.
+// (+) opens Quick actions: scan a document, apply leave, new claim, report a problem.
 export default function CrewNav({ t, chatSoon }: { t: Dict; chatSoon: boolean }) {
   const path = usePathname()
   const [open, setOpen] = useState(false)
@@ -19,6 +19,7 @@ export default function CrewNav({ t, chatSoon }: { t: Dict; chatSoon: boolean })
   )
   const actions = [
     { href: '/scan', ico: '📷', title: t['quick.scan'], sub: t['quick.scanSub'] },
+    { href: '/me/leave', ico: '🌴', title: t['quick.leave'], sub: t['quick.leaveSub'] },
     { href: '/me/claim', ico: '🧾', title: t['quick.claim'], sub: t['quick.claimSub'] },
     { href: '/me/problem', ico: '⚠️', title: t['quick.problem'], sub: t['quick.problemSub'] },
   ]

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { GRANTABLE_TABS, levelName, showsTab } from '@/lib/access'
 import { crewContext } from '@/lib/crew'
+import { teamBalances } from '@/lib/hr/leave-board'
 import { supabase } from '@/lib/supabase'
 import { LanguagePicker, SignOut } from './MeForms'
 
@@ -17,6 +18,9 @@ export default async function Me() {
     supabase.from('hr_people').select('phone, position').eq('user_id', user.id).maybeSingle(),
     user.photo_path ? supabase.storage.from('vault').createSignedUrl(user.photo_path, 3600).then(r => r.data?.signedUrl ?? null) : Promise.resolve(null),
   ])
+  // Annual leave left this year, for the My leave row.
+  const year = Number(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).slice(0, 4))
+  const left = person ? await teamBalances(year, `${year}-01-01`).then(bs => bs.find(b => b.person.userId === user.id)?.left ?? null).catch(() => null) : null
   const extra = GRANTABLE_TABS.filter(tab => !ON_BAR.includes(tab.href) && showsTab(user, tab.href))
   const row = (href: string, ico: string, title: string, sub: string, soon = false) => (
     soon ? (
@@ -50,6 +54,7 @@ export default async function Me() {
       <p className="rowlabel" style={{ margin: '16px 0 8px' }}>{t['me.work']}</p>
       {row('/me/schedule', '🗓️', t['me.schedule'], t['me.scheduleSub'])}
       {row('/me/attendance', '🕓', t['me.attendance'], t['me.attendanceSub'])}
+      {row('/me/leave', '🌴', t['leave.title'], left != null ? `${t['leave.left']}: ${left} ${t['leave.days']}` : t['leave.apply'])}
       {row('/me/requests', '🧾', t['me.requests'], t['me.requestsSub'])}
 
       {extra.length ? (

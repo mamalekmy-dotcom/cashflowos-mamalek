@@ -247,6 +247,17 @@ async function handleCallback(cb: any): Promise<Response> {
     return Response.json({ ok: true })
   }
 
+  // A leave request: Approve / Reject from the HR notice (owners only, checked above).
+  const lv = data.match(/^lv:(\d+):(\d+):([ar])$/)
+  if (lv) {
+    const owner = await userByTelegramId(fromId)
+    const r = await import('@/lib/hr/leave-notify').then(m => m.decideLeaveAs(Number(lv[1]), Number(lv[2]), lv[3] === 'a', owner?.id ?? null))
+    await answerCallbackQuery(cbId, r.ok ? 'Saved.' : r.message)
+    if (chatId && messageId) await editMessageReplyMarkup(chatId, messageId)
+    if (chatId) await sendMessage(chatId, r.message)
+    return Response.json({ ok: true })
+  }
+
   // Undo a bill that went in without an Approve (from the 9am brief). Owners only, checked above.
   const undo = data.match(/^sun:(\d+)$/)
   if (undo) {

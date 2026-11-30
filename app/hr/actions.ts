@@ -1,5 +1,8 @@
 'use server'
 
+import { after } from 'next/server'
+import { notifyNewLeave } from '@/lib/hr/leave-notify'
+
 import { randomBytes } from 'crypto'
 import { revalidatePath } from 'next/cache'
 import { getCurrentUser } from '@/lib/auth'
@@ -16,7 +19,7 @@ const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)
 const clean = (s: unknown) => (typeof s === 'string' ? s.trim() : '')
 const orNull = (s: unknown) => clean(s) || null
 const PARTS: Part[] = ['full', 'am', 'pm']
-const refresh = () => revalidatePath('/hr', 'layout')
+const refresh = () => { revalidatePath('/hr', 'layout'); revalidatePath('/me/leave') }
 
 async function hrOnly(): Promise<HRContext> {
   const ctx = await requireHRContext()
@@ -67,6 +70,8 @@ export async function applyLeave(input: {
     return fail(error.message)
   }
   await audit(ctx, 'apply', 'hr_leave_requests', data.id, { days, forSelf })
+  // HR head's notice to the owners: who, when, days left, any clash in the department.
+  if (forSelf) after(() => notifyNewLeave(data.id).catch(e => console.error('[CFO] leave notice failed:', e)))
   refresh()
   return { ok: true, message: `Sent for approval: ${days} day(s).` }
 }

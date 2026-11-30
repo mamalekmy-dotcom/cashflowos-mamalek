@@ -1,86 +1,149 @@
 import Link from 'next/link'
-import Stat from '@/app/_components/Stat'
-import HRTabs from './HRTabs'
-import { requireManager, visiblePeople } from '@/lib/hr/guard'
-import { days, whenText } from '@/lib/hr/data'
+import { requireManager, mayDecideLeave } from '@/lib/hr/guard'
 import { isHR } from '@/lib/hr/rules'
+import { clashesOf, monthCalendar, people, requestsBetween, teamBalances, DEPTS } from '@/lib/hr/leave-board'
 import { todayISO } from '@/lib/records'
 import { supabase } from '@/lib/supabase'
+import { CancelButton, DecideButtons } from './HRControls'
+import LeaveCalendar, { type CalCell } from './LeaveCalendar'
 
 export const dynamic = 'force-dynamic'
 
+const ymShift = (ym: string, n: number) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7) }
+const monthName = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+const span = (a: string, b: string) => (a === b ? day(a) : `${day(a)} – ${day(b)}`)
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 
-// Home for supervisors, HR and owners. Supervisors see their team; HR sees everyone
-// plus headcount, probation and review dates.
-export default async function HRHome() {
+// Leave: one place for HR (leave) and Leave approvals. Calendar by department with the
+// clash rule (max 1 per department per day), everyone's balance, and requests to decide.
+export default async function Leave({ searchParams }: { searchParams: Promise<{ tab?: string; m?: string }> }) {
   const ctx = await requireManager()
   const hr = isHR(ctx.viewer)
-  const ids = visiblePeople(ctx).filter(id => id !== ctx.viewer.personId || hr)
+  const sp = await searchParams
   const today = todayISO()
-  const soon = addDays(today, 30)
+  const tab = ['calendar', 'team', 'approve'].includes(sp.tab ?? '') ? sp.tab! : 'calendar'
+  const month = /^\d{4}-\d{2}$/.test(sp.m ?? '') ? sp.m! : today.slice(0, 7)
 
-  const [{ data: people }, { data: pending }, { data: away }] = await Promise.all([
-    supabase.from('hr_people').select('id, full_name, department, employment_status, probation_end, next_review_date, is_demo').in('id', ids),
-    supabase.from('hr_leave_requests').select('id, person_id, start_date, end_date, start_part, end_part, days')
-      .in('person_id', ids).eq('status', 'pending').order('start_date'),
-    supabase.from('hr_leave_requests').select('id, person_id, start_date, end_date, start_part, end_part, days')
-      .in('person_id', ids).eq('status', 'approved').lte('start_date', addDays(today, 7)).gte('end_date', today).order('start_date'),
+  const [ppl, live, { data: types }] = await Promise.all([
+    people(),
+    requestsBetween(addDays(today, -400), addDays(today, 400)),
+    supabase.from('hr_leave_types').select('code, name'),
   ])
-  const list = people ?? []
-  const name = (id: number) => list.find(p => p.id === id)?.full_name ?? '—'
-  const current = list.filter(p => p.employment_status !== 'left')
-  const probation = current.filter(p => p.employment_status === 'probation' && p.probation_end && p.probation_end <= soon)
-    .sort((a, b) => String(a.probation_end).localeCompare(String(b.probation_end)))
-  const reviews = current.filter(p => p.next_review_date && p.next_review_date <= soon)
-    .sort((a, b) => String(a.next_review_date).localeCompare(String(b.next_review_date)))
-  const byDept = Object.entries(current.reduce<Record<string, number>>((acc, p) => {
-    const d = p.department ?? 'No department'
-    acc[d] = (acc[d] ?? 0) + 1
-    return acc
-  }, {}))
+  const typeNames = Object.fromEntries(((types ?? []) as any[]).map(t => [t.code, t.name]))
+  const name = (id: number) => ppl.find(p => p.id === id)?.name ?? `#${id}`
+  const dept = (id: number) => ppl.find(p => p.id === id)?.dept ?? ''
+  const waiting = live.filter(r => r.status === 'pending' && mayDecideLeave(ctx, r.personId))
+  const clashText = (r: (typeof live)[number]) => {
+    const c = clashesOf(r, live, ppl)
+    return c.length ? `Clashes with ${c.map(x => `${x.name} (${x.status === 'approved' ? 'off' : 'also asking'} ${[...new Set(x.dates)].map(day).join(', ')})`).join('; ')}` : ''
+  }
+
+  const tabs: [string, string][] = [['calendar', 'Calendar'], ['team', 'Team'], ['approve', `To approve${waiting.length ? ` · ${waiting.length}` : ''}`]]
 
   return (
-    <>
-      <h1 className="ph">HR</h1>
-      <p className="cap">{hr ? 'Everyone' : 'Your team'} · today {today}</p>
-      <HRTabs active="/hr" hr={hr} />
-
-      <div className="grid">
-        <Stat label="Leave to decide" value={pending?.length ?? 0} yes={!!pending?.length} href="/hr/leave" />
-        <Stat label="Away in the next 7 days" value={away?.length ?? 0} />
-        {hr ? <Stat label="Headcount" value={current.length} href="/people" /> : null}
-        {hr ? <Stat label="Probation ending ≤30 days" value={probation.length} yes={probation.length > 0} /> : null}
+    <div className="doc-page">
+      <div className="card-head">
+        <h1 className="ph">Leave</h1>
+        {hr ? <Link href="/hr/settings" className="btn ghost">⚙ Settings</Link> : null}
+      </div>
+      <p className="cap">Rule: max 1 person off per department per day (FOH, BOH). A 2nd can still apply; it&apos;s flagged as a clash.</p>
+      <div className="sb-tabs" role="tablist" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+        {tabs.map(([k, l]) => <Link key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} href={`/hr?tab=${k}${k === 'calendar' ? `&m=${month}` : ''}`}>{l}</Link>)}
       </div>
 
-      {pending?.length ? (
+      {tab === 'calendar' ? await CalendarTab({ month, today, typeNames, live, ppl }) : null}
+      {tab === 'team' ? await TeamTab({ today }) : null}
+      {tab === 'approve' ? (
         <>
-          <p className="rowlabel" style={{ marginTop: 18 }}>Waiting for your decision</p>
-          {pending.map(r => (
-            <Link className="admin-card" key={r.id} href="/hr/leave" style={{ display: 'block' }}>
-              <p className="rowlabel" style={{ marginBottom: 2 }}>{name(r.person_id)} · {days(r.days)}</p>
-              <p className="cap" style={{ margin: 0 }}>{whenText(r)}</p>
-            </Link>
+          {waiting.length ? waiting.map(r => {
+            const c = clashText(r)
+            return (
+              <div className={`admin-card${c ? ' lc-clash-card' : ''}`} key={r.id}>
+                <p className="rowlabel" style={{ marginBottom: 2 }}>{name(r.personId)} · {dept(r.personId)} · {typeNames[r.type] ?? r.type}</p>
+                <p className="cap" style={{ margin: 0 }}>{span(r.start, r.end)} · {r.days} day{r.days === 1 ? '' : 's'}{r.reason ? ` · ${r.reason}` : ''}</p>
+                <p className={c ? 'login-error' : 'cap'} style={{ margin: '6px 0 10px' }}>{c ? `⚠️ ${c}` : `✅ No clash in ${dept(r.personId)}.`}</p>
+                <DecideButtons id={r.id} version={r.version} clash={c || undefined} />
+              </div>
+            )
+          }) : <p className="cap">Nothing waiting.</p>}
+          <p className="rowlabel" style={{ marginTop: 18 }}>Approved, coming up</p>
+          {live.filter(r => r.status === 'approved' && r.end >= today).slice(0, 30).map(r => (
+            <div className="admin-card" key={r.id}>
+              <p className="rowlabel" style={{ marginBottom: 2 }}>{name(r.personId)} · {dept(r.personId)} · {typeNames[r.type] ?? r.type}</p>
+              <p className="cap" style={{ margin: '0 0 10px' }}>{span(r.start, r.end)} · {r.days} day{r.days === 1 ? '' : 's'}</p>
+              {mayDecideLeave(ctx, r.personId) ? <CancelButton id={r.id} version={r.version} label="Cancel and give days back" /> : null}
+            </div>
           ))}
         </>
       ) : null}
+    </div>
+  )
+}
 
-      <p className="rowlabel" style={{ marginTop: 18 }}>Away this week</p>
-      {away?.length
-        ? away.map(r => <p className="cap" key={r.id} style={{ margin: '2px 0' }}>• {name(r.person_id)}: {whenText(r)}</p>)
-        : <p className="cap">Nobody on approved leave.</p>}
+async function CalendarTab({ month, today, typeNames, live, ppl }: {
+  month: string; today: string; typeNames: Record<string, string>
+  live: Awaited<ReturnType<typeof requestsBetween>>; ppl: Awaited<ReturnType<typeof people>>
+}) {
+  const { days } = await monthCalendar(month)
+  const cells: CalCell[] = days.map(d => ({
+    date: d.date, clash: d.clash,
+    foh: d.byDept.FOH.map(e => ({ name: e.name, status: e.status, type: e.type })),
+    boh: d.byDept.BOH.map(e => ({ name: e.name, status: e.status, type: e.type })),
+    other: d.byDept.Other.map(e => ({ name: e.name, status: e.status, type: e.type })),
+  }))
+  // Clashes coming up (next 60 days), whatever month is shown.
+  const ahead = live.filter(r => r.end >= today && r.start <= addDays(today, 60))
+  const seen = new Set<string>()
+  const upcoming: string[] = []
+  for (const r of ahead) for (const c of clashesOf(r, ahead, ppl)) {
+    const key = [r.personId, c.personId].sort().join('-') + c.dates[0]
+    if (seen.has(key)) continue
+    seen.add(key)
+    const me = ppl.find(p => p.id === r.personId)
+    upcoming.push(`${[...new Set(c.dates)].map(day).join(', ')}: ${me?.name} + ${c.name} (${me?.dept})`)
+  }
+  return (
+    <>
+      <div className="card-head" style={{ margin: '4px 0 10px' }}>
+        <Link className="btn ghost" href={`/hr?tab=calendar&m=${ymShift(month, -1)}`}>‹</Link>
+        <strong>{monthName(month)}</strong>
+        <Link className="btn ghost" href={`/hr?tab=calendar&m=${ymShift(month, 1)}`}>›</Link>
+      </div>
+      <LeaveCalendar cells={cells} today={today} typeNames={typeNames} />
+      <p className="rowlabel" style={{ marginTop: 16 }}>Clashes in the next 60 days</p>
+      {upcoming.length ? upcoming.map(u => <p key={u} className="login-error" style={{ margin: '4px 0' }}>⚠️ {u}</p>) : <p className="cap">None. {DEPTS.join(' and ')} each have at most 1 person off per day.</p>}
+    </>
+  )
+}
 
-      {hr ? (
-        <>
-          <p className="rowlabel" style={{ marginTop: 18 }}>Headcount</p>
-          <p className="cap">{byDept.map(([d, n]) => `${d}: ${n}`).join(' · ') || 'No profiles yet. Add them under People.'}</p>
-          <p className="rowlabel" style={{ marginTop: 18 }}>Probation ending soon</p>
-          {probation.length ? probation.map(p => <p className="cap" key={p.id} style={{ margin: '2px 0' }}>• <Link href={`/people/${p.id}?tab=info`}>{p.full_name}</Link>: {p.probation_end}</p>) : <p className="cap">None in the next 30 days.</p>}
-          <p className="rowlabel" style={{ marginTop: 18 }}>Reviews due soon</p>
-          {reviews.length ? reviews.map(p => <p className="cap" key={p.id} style={{ margin: '2px 0' }}>• <Link href={`/people/${p.id}?tab=info`}>{p.full_name}</Link>: {p.next_review_date}</p>) : <p className="cap">None in the next 30 days.</p>}
-          {list.some(p => p.is_demo) ? <p className="cap" style={{ marginTop: 18 }}>⚠️ Demo profiles are included in these numbers. They are named “DEMO — …”.</p> : null}
-        </>
-      ) : null}
+async function TeamTab({ today }: { today: string }) {
+  const year = Number(today.slice(0, 4))
+  const rows = await teamBalances(year, today)
+  const groups = ['FOH', 'BOH', 'Other'].map(d => ({ d, list: rows.filter(r => r.person.dept === d).sort((a, b) => (b.left ?? -1) - (a.left ?? -1)) })).filter(g => g.list.length)
+  return (
+    <>
+      <p className="cap">Annual leave {year}. Fresh every 1 Jan, no carry forward. Sorted by most days left.</p>
+      {groups.map(g => (
+        <div key={g.d} className="card" style={{ padding: '14px 16px' }}>
+          <p className="card-title">{g.d} · {g.list.length}</p>
+          <table className="tbl">
+            <thead><tr><th>Name</th><th>Entitled</th><th>Taken</th><th>Waiting</th><th>Left</th><th>Next off</th></tr></thead>
+            <tbody>
+              {g.list.map(r => (
+                <tr key={r.person.id}>
+                  <td data-label="Name"><Link href={`/people/${r.person.id}?tab=leave`}>{r.person.name}</Link></td>
+                  <td data-label="Entitled">{r.entitled ?? '—'}</td>
+                  <td data-label="Taken">{r.taken}</td>
+                  <td data-label="Waiting">{r.waiting || ''}</td>
+                  <td data-label="Left"><strong>{r.left ?? '—'}</strong></td>
+                  <td data-label="Next off">{r.nextOff ? day(r.nextOff) : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
     </>
   )
 }

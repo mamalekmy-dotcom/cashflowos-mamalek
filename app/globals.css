@@ -598,3 +598,24 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .glance-tile .v { font-size: 22px; font-weight: 700; }
 .glance-tile.wide { grid-column: 1 / -1; }
 .hub-grid { grid-template-columns: repeat(3, 1fr); }
+
+/* Leave calendar (/hr) */
+.lc-legend { display: flex; gap: 14px; flex-wrap: wrap; margin: 0 0 8px; }
+.lc-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; margin-right: 4px; }
+.lc-dot.ok { background: rgba(75,122,90,.35); } .lc-dot.wait { background: rgba(182,128,42,.4); } .lc-dot.clash { background: rgba(169,83,63,.45); }
+.lc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.lc-head { font-size: 11px; font-weight: 700; color: var(--ink-soft); text-align: center; padding: 4px 0; }
+.lc-day { min-height: 64px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 4px; text-align: left; display: flex; flex-direction: column; gap: 2px; cursor: pointer; overflow: hidden; font: inherit; color: inherit; }
+.lc-day.today { border-color: var(--clay); }
+.lc-day.picked { box-shadow: 0 0 0 2px var(--clay) inset; }
+.lc-day.clash { background: rgba(169,83,63,.12); border-color: rgba(169,83,63,.5); }
+.lc-num { font-size: 12px; font-weight: 700; }
+.lc-row { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; font-size: 10px; }
+.lc-row b { color: var(--ink-soft); font-size: 9px; margin-right: 1px; }
+.lc-chip { font-size: 10px; line-height: 1.3; padding: 0 4px; border-radius: 5px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.lc-chip.ok { background: rgba(75,122,90,.2); color: #2E5A40; }
+.lc-chip.wait { background: rgba(182,128,42,.22); color: #6E521A; }
+.lc-clash-card { border-color: rgba(169,83,63,.5); }
+@media (max-width: 560px) { .lc-day { min-height: 54px; } .lc-chip { font-size: 9px; } }
+
+.lc-day.mini { min-height: 40px; }

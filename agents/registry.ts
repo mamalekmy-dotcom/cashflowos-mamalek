@@ -63,6 +63,12 @@ export const AGENTS: AgentMeta[] = [
     emoji: '📣',
     autonomyNote: '🟡 Daily 9am: marketing spend vs sales, customers a day, discounts, reviews. One recommendation a day; Approve adds a task + a draft.',
   },
+  {
+    key: 'hr-head',
+    label: 'Head of HR',
+    emoji: '🧑‍💼',
+    autonomyNote: '🟡 Daily 9am: leave clashes (max 1 per department per day), requests left waiting, year-end leave to clear. Notice on every new leave. Approve adds a task + a draft.',
+  },
   // ---- Gallery placeholders (fill from agents/gallery/*.md; all DRAFT-only) ----
   {
     key: 'overdue-invoice',
@@ -327,6 +333,7 @@ export const EXECUTORS: Record<string, Executor> = {
   'ops-head': (p) => taskAndDraft('ops-head', p),
   'sales-head': (p) => taskAndDraft('sales-head', p),
   'marketing-head': (p) => taskAndDraft('marketing-head', p),
+  'hr-head': (p) => taskAndDraft('hr-head', p),
   // The gallery agents — all DRAFT-only (a human sends).
   'overdue-invoice': (p) => draftOnly('overdue-invoice', p),
   'cold-lead': (p) => draftOnly('cold-lead', p),
@@ -413,4 +420,5 @@ const opsHeadCheck: ScheduledCheck = { key: 'ops-head', label: 'Head of Ops', ch
 const salesHeadCheck: ScheduledCheck = { key: 'sales-head', label: 'Head of Sales', check: (_r, today) => import('@/lib/sales-head').then(m => m.salesCheck(today)) }
 const marketingHeadCheck: ScheduledCheck = { key: 'marketing-head', label: 'Head of Marketing', check: (_r, today) => import('@/lib/marketing-head').then(m => m.marketingCheck(today)) }
 
-export const SCHEDULED: ScheduledCheck[] = [overdueInvoiceCheck, financeHeadCheck, opsHeadCheck, salesHeadCheck, marketingHeadCheck]
+const hrHeadCheck: ScheduledCheck = { key: 'hr-head', label: 'Head of HR', check: (_r, today) => import('@/lib/hr-head').then(m => m.hrCheck(today)) }
+export const SCHEDULED: ScheduledCheck[] = [overdueInvoiceCheck, financeHeadCheck, opsHeadCheck, salesHeadCheck, marketingHeadCheck, hrHeadCheck]

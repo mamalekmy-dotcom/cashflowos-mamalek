@@ -5,6 +5,7 @@ import { financeReadout } from '@/lib/finance-head'
 import { opsReadout } from '@/lib/ops-head'
 import { salesReadout } from '@/lib/sales-head'
 import { marketingReadout } from '@/lib/marketing-head'
+import { hrReadout } from '@/lib/hr-head'
 import type { Readout } from '@/lib/heads'
 import CsuiteMap from './CsuiteMap'
 import NameForm from './NameForm'
@@ -23,7 +24,7 @@ const STATE: Record<string, { cls: string; word: string }> = {
   nodata: { cls: 'nurture', word: 'No data yet' },
 }
 
-type HeadKey = 'finance' | 'ops' | 'sales' | 'marketing'
+type HeadKey = 'finance' | 'ops' | 'sales' | 'marketing' | 'hr'
 type Head = { key: HeadKey; agent: string; emoji: string; name: string; look: string; when: string; read: (today: string) => Promise<Readout> }
 
 const HEADS: Head[] = [
@@ -31,6 +32,7 @@ const HEADS: Head[] = [
   { key: 'ops', agent: 'ops-head', emoji: '⚙️', name: 'Ops', look: 'Clock-ins, bills waiting, leave requests, food cost', when: 'Reports 9am daily', read: opsReadout },
   { key: 'sales', agent: 'sales-head', emoji: '🎯', name: 'Sales', look: 'POS sales, receipts and customers (pax)', when: 'Reports 9am daily', read: salesReadout },
   { key: 'marketing', agent: 'marketing-head', emoji: '📣', name: 'Marketing', look: 'Agency and ads spend, customers, discounts, reviews', when: 'Reports 9am daily', read: marketingReadout },
+  { key: 'hr', agent: 'hr-head', emoji: '🧑‍💼', name: 'HR', look: 'Leave calendar and clashes, requests waiting, leave left', when: 'Reports 9am daily + a notice on every new leave', read: hrReadout },
 ]
 
 async function recentDecisions() {
@@ -100,7 +102,8 @@ export default async function Csuite() {
       <p className="cap">You&apos;re the CEO. Your heads read the numbers and bring you one recommendation each a day. You keep every YES.</p>
 
       <NameForm name={name} />
-      <CsuiteMap findings={findings} live={HEADS.map(h => h.key)} name={name} />
+      {/* The map has 4 seats; the HR head shows in the cards below. */}
+      <CsuiteMap findings={findings.filter((f): f is { head: Exclude<HeadKey, 'hr'>; text: string } => f.head !== 'hr')} live={HEADS.map(h => h.key).filter((k): k is Exclude<HeadKey, 'hr'> => k !== 'hr')} name={name} />
 
       {HEADS.map((h, i) => <HeadCard key={h.key} head={h} out={outs[i]} />)}
 

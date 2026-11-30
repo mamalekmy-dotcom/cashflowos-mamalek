@@ -66,14 +66,16 @@ export function LeaveForm({ types, personId, today }: { types: Opt[]; personId?:
   )
 }
 
-export function DecideButtons({ id, version }: { id: number; version: number }) {
+export function DecideButtons({ id, version, clash }: { id: number; version: number; clash?: string }) {
   const [note, setNote] = useState('')
   const { message, pending, go } = useAction()
   return (
     <>
       <input className="login-input" placeholder="Note (optional)" value={note} onChange={e => setNote(e.target.value)} style={{ marginBottom: 10 }} />
       <div className="btnrow">
-        <button className="btn" type="button" disabled={pending} onClick={() => go(() => decideLeave(id, version, true, note))}>Approve</button>
+        <button className={`btn${clash ? ' danger' : ''}`} type="button" disabled={pending} onClick={() => { if (clash && !confirm(`${clash}
+
+Approve anyway?`)) return; go(() => decideLeave(id, version, true, note)) }}>{clash ? 'Approve anyway' : 'Approve'}</button>
         <button className="btn ghost" type="button" disabled={pending} onClick={() => go(() => decideLeave(id, version, false, note))}>Reject</button>
       </div>
       <Msg text={message} />

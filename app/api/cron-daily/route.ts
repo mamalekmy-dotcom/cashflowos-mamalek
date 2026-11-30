@@ -126,6 +126,11 @@ export async function GET(req: Request) {
     if (!closed) await syncOpening(ym).catch(e => console.error('[CFO] carry opening failed:', e))
   }
 
+  // Leave: fresh annual leave every 1 Jan (no carry forward), and Monday's
+  // "who's off this week" to the team group.
+  if (today.endsWith('-01-01')) await import('@/lib/hr/leave-cron').then(m => m.grantYear(Number(today.slice(0, 4)))).catch(e => console.error('[CFO] new year leave failed:', e))
+  if (new Date(`${today}T00:00:00Z`).getUTCDay() === 1) await import('@/lib/hr/leave-cron').then(m => m.weeklyLeave(today)).catch(e => console.error('[CFO] weekly leave failed:', e))
+
   // Send the brief.
   const to = recipients()
   const sends = await Promise.allSettled(to.map((id) => sendMessage(id, message)))

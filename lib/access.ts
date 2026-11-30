@@ -47,7 +47,7 @@ export const GRANTABLE_TABS = [
   { href: '/scan', label: 'Scan invoices' },
   { href: '/docs', label: 'Doc Center' },
   { href: '/chat', label: 'Chat' },
-  { href: '/hr', label: 'HR (leave)' },
+  { href: '/hr', label: 'Leave' },
   // Module tabs still being built. They sit last so nobody lands on a page that
   // doesn't exist yet. Move each one up when its tab is merged.
   { href: '/marketing', label: 'Marketing' },

@@ -14,6 +14,11 @@ export type Lang = (typeof LANGS)[number]['key']
 export const asLang = (s: string | null | undefined): Lang => (LANGS.some(l => l.key === s) ? (s as Lang) : 'en')
 
 const EN = {
+  'leave.title': 'My leave', 'leave.left': 'Annual leave left', 'leave.of': 'of', 'leave.days': 'days', 'leave.apply': 'Apply for annual leave',
+  'leave.from': 'First day', 'leave.to': 'Last day', 'leave.reason': 'Reason (optional)', 'leave.send': 'Send for approval',
+  'leave.calNote': 'Red days: someone in your team is already off. You can still apply; the owner decides.', 'leave.teamOff': 'off',
+  'leave.mine': 'My requests this year', 'leave.none': 'No leave this year yet.', 'leave.noProfile': 'Your leave profile isn\'t set up yet. Ask the owner.',
+  'leave.pending': 'Waiting', 'leave.approved': 'Approved', 'leave.rejected': 'Rejected', 'leave.cancelled': 'Cancelled', 'leave.waitingDays': 'waiting',
   'mgr.glance': 'Today at a glance', 'mgr.on': 'On now', 'mgr.break': 'On break', 'mgr.late': 'Late / not in', 'mgr.notYet': 'Not started yet', 'mgr.none': 'nobody',
   'mgr.sales': 'Sales so far', 'mgr.vsLastWeek': 'same day last week', 'mgr.bills': 'Bills waiting', 'mgr.ot': 'OT to approve',
   'mgr.talent': 'Talent HQ', 'mgr.talentSub': 'Roster · OT · report · shop pin', 'mgr.hub': 'HUB', 'mgr.hubSub': 'Every section you can open',
@@ -22,7 +27,7 @@ const EN = {
   'quick.title': 'Quick actions',
   'quick.scan': 'Scan a document', 'quick.scanSub': 'Bill, invoice or receipt: photo or PDF',
   'quick.claim': 'New claim', 'quick.claimSub': 'Amount, note and receipt photo',
-  'quick.leave': 'Apply leave / MC', 'quick.leaveSub': 'Send your MC. Leave applications coming soon',
+  'quick.leave': 'Apply leave', 'quick.leaveSub': 'Annual leave: see days left and apply',
   'quick.problem': 'Report a problem', 'quick.problemSub': 'Broken equipment, stock out… photo and note',
   'home.todayShift': "Today's shift", 'home.noShift': 'No shift today', 'home.with': 'With', 'home.justYou': 'just you',
   'home.punchReport': 'My punch report', 'home.punchSub': 'Your in and out times',
@@ -71,6 +76,11 @@ const EN = {
 export type Key = keyof typeof EN
 
 const MS: Partial<Record<Key, string>> = {
+  'leave.title': 'Cuti saya', 'leave.left': 'Baki cuti tahunan', 'leave.of': 'daripada', 'leave.days': 'hari', 'leave.apply': 'Mohon cuti tahunan',
+  'leave.from': 'Hari pertama', 'leave.to': 'Hari terakhir', 'leave.reason': 'Sebab (pilihan)', 'leave.send': 'Hantar untuk kelulusan',
+  'leave.calNote': 'Hari merah: rakan sepasukan sudah bercuti. Anda masih boleh mohon; pemilik akan putuskan.', 'leave.teamOff': 'cuti',
+  'leave.mine': 'Permohonan saya tahun ini', 'leave.none': 'Belum ada cuti tahun ini.', 'leave.noProfile': 'Profil cuti anda belum disediakan. Tanya pemilik.',
+  'leave.pending': 'Menunggu', 'leave.approved': 'Diluluskan', 'leave.rejected': 'Ditolak', 'leave.cancelled': 'Dibatalkan', 'leave.waitingDays': 'menunggu',
   'mgr.glance': 'Ringkasan hari ini', 'mgr.on': 'Sedang bekerja', 'mgr.break': 'Sedang rehat', 'mgr.late': 'Lewat / belum masuk', 'mgr.notYet': 'Belum mula', 'mgr.none': 'tiada',
   'mgr.sales': 'Jualan setakat ini', 'mgr.vsLastWeek': 'hari sama minggu lepas', 'mgr.bills': 'Bil menunggu', 'mgr.ot': 'OT untuk diluluskan',
   'mgr.talent': 'Talent HQ', 'mgr.talentSub': 'Jadual · OT · laporan · pin kedai', 'mgr.hub': 'HUB', 'mgr.hubSub': 'Semua bahagian yang anda boleh buka',
@@ -79,7 +89,7 @@ const MS: Partial<Record<Key, string>> = {
   'quick.title': 'Tindakan pantas',
   'quick.scan': 'Imbas dokumen', 'quick.scanSub': 'Bil, invois atau resit: gambar atau PDF',
   'quick.claim': 'Tuntutan baru', 'quick.claimSub': 'Jumlah, nota dan gambar resit',
-  'quick.leave': 'Mohon cuti / MC', 'quick.leaveSub': 'Hantar MC anda. Permohonan cuti akan datang',
+  'quick.leave': 'Mohon cuti', 'quick.leaveSub': 'Cuti tahunan: lihat baki dan mohon',
   'quick.problem': 'Lapor masalah', 'quick.problemSub': 'Peralatan rosak, stok habis… gambar dan nota',
   'home.todayShift': 'Syif hari ini', 'home.noShift': 'Tiada syif hari ini', 'home.with': 'Bersama', 'home.justYou': 'anda seorang',
   'home.punchReport': 'Laporan punch saya', 'home.punchSub': 'Masa masuk dan keluar anda',
@@ -127,6 +137,11 @@ const MS: Partial<Record<Key, string>> = {
 }
 
 const ZH: Partial<Record<Key, string>> = {
+  'leave.title': '我的假期', 'leave.left': '剩余年假', 'leave.of': '/', 'leave.days': '天', 'leave.apply': '申请年假',
+  'leave.from': '第一天', 'leave.to': '最后一天', 'leave.reason': '原因（可选）', 'leave.send': '提交审批',
+  'leave.calNote': '红色日期：同部门已有人请假。你仍可申请，由老板决定。', 'leave.teamOff': '人休假',
+  'leave.mine': '我今年的申请', 'leave.none': '今年还没有请假。', 'leave.noProfile': '你的假期资料还没设置，请找老板。',
+  'leave.pending': '等待中', 'leave.approved': '已批准', 'leave.rejected': '被拒绝', 'leave.cancelled': '已取消', 'leave.waitingDays': '等待中',
   'mgr.glance': '今日概览', 'mgr.on': '正在上班', 'mgr.break': '休息中', 'mgr.late': '迟到 / 未打卡', 'mgr.notYet': '还没开始', 'mgr.none': '无',
   'mgr.sales': '目前销售', 'mgr.vsLastWeek': '上周同日', 'mgr.bills': '待处理账单', 'mgr.ot': '待批加班',
   'mgr.talent': 'Talent HQ', 'mgr.talentSub': '排班 · 加班 · 报告 · 店铺定位', 'mgr.hub': 'HUB', 'mgr.hubSub': '你可以打开的所有功能',
@@ -135,7 +150,7 @@ const ZH: Partial<Record<Key, string>> = {
   'quick.title': '快捷操作',
   'quick.scan': '扫描文件', 'quick.scanSub': '账单、发票或收据：照片或 PDF',
   'quick.claim': '新报销', 'quick.claimSub': '金额、备注和收据照片',
-  'quick.leave': '请假 / MC', 'quick.leaveSub': '提交病假单。请假申请即将推出',
+  'quick.leave': '申请请假', 'quick.leaveSub': '年假：查看剩余并申请',
   'quick.problem': '报告问题', 'quick.problemSub': '设备坏了、缺货…拍照加备注',
   'home.todayShift': '今天的班次', 'home.noShift': '今天没有班次', 'home.with': '同班', 'home.justYou': '只有你',
   'home.punchReport': '我的打卡记录', 'home.punchSub': '你的上下班时间',
@@ -183,6 +198,11 @@ const ZH: Partial<Record<Key, string>> = {
 }
 
 const MY: Partial<Record<Key, string>> = {
+  'leave.title': 'ကျွန်ုပ်၏ ခွင့်', 'leave.left': 'ကျန်ရှိသော နှစ်စဉ်ခွင့်', 'leave.of': '/', 'leave.days': 'ရက်', 'leave.apply': 'နှစ်စဉ်ခွင့် လျှောက်ရန်',
+  'leave.from': 'ပထမနေ့', 'leave.to': 'နောက်ဆုံးနေ့', 'leave.reason': 'အကြောင်းပြချက် (မထည့်လည်းရ)', 'leave.send': 'အတည်ပြုရန် ပို့မည်',
+  'leave.calNote': 'အနီရောင်ရက်: သင့်အဖွဲ့မှ တစ်ယောက် ခွင့်ယူထားပြီး။ လျှောက်နိုင်သေးသည်၊ ပိုင်ရှင်က ဆုံးဖြတ်မည်။', 'leave.teamOff': 'ခွင့်',
+  'leave.mine': 'ဤနှစ် ကျွန်ုပ်၏ လျှောက်လွှာများ', 'leave.none': 'ဤနှစ် ခွင့်မယူရသေးပါ။', 'leave.noProfile': 'သင့်ခွင့်ပရိုဖိုင် မပြင်ဆင်ရသေးပါ။ ပိုင်ရှင်ကို မေးပါ။',
+  'leave.pending': 'စောင့်ဆိုင်းဆဲ', 'leave.approved': 'အတည်ပြုပြီး', 'leave.rejected': 'ပယ်ချခံရ', 'leave.cancelled': 'ပယ်ဖျက်ပြီး', 'leave.waitingDays': 'စောင့်ဆိုင်း',
   'mgr.glance': 'ယနေ့ အကျဉ်းချုပ်', 'mgr.on': 'အလုပ်လုပ်နေသူ', 'mgr.break': 'နားနေသူ', 'mgr.late': 'နောက်ကျ / မဝင်သေး', 'mgr.notYet': 'မစရသေး', 'mgr.none': 'မရှိ',
   'mgr.sales': 'ယခုထိ အရောင်း', 'mgr.vsLastWeek': 'ပြီးခဲ့သည့်အပတ် ဤနေ့', 'mgr.bills': 'စောင့်နေသော ဘေလ်', 'mgr.ot': 'အတည်ပြုရန် OT',
   'mgr.talent': 'Talent HQ', 'mgr.talentSub': 'အချိန်ဇယား · OT · အစီရင်ခံစာ · ဆိုင်တည်နေရာ', 'mgr.hub': 'HUB', 'mgr.hubSub': 'သင်ဖွင့်နိုင်သော အပိုင်းအားလုံး',
@@ -191,7 +211,7 @@ const MY: Partial<Record<Key, string>> = {
   'quick.title': 'အမြန်လုပ်ဆောင်ချက်များ',
   'quick.scan': 'စာရွက်စာတမ်း စကင်ဖတ်ရန်', 'quick.scanSub': 'ဘေလ်၊ ငွေတောင်းခံလွှာ သို့မဟုတ် ပြေစာ: ဓာတ်ပုံ သို့မဟုတ် PDF',
   'quick.claim': 'ငွေပြန်တောင်းခံမှု အသစ်', 'quick.claimSub': 'ပမာဏ၊ မှတ်ချက်နှင့် ပြေစာဓာတ်ပုံ',
-  'quick.leave': 'ခွင့် / MC တင်ရန်', 'quick.leaveSub': 'MC ပို့ပါ။ ခွင့်လျှောက်ခြင်း မကြာမီလာမည်',
+  'quick.leave': 'ခွင့် လျှောက်ရန်', 'quick.leaveSub': 'နှစ်စဉ်ခွင့်: ကျန်ရက်ကြည့်ပြီး လျှောက်ပါ',
   'quick.problem': 'ပြဿနာ သတင်းပို့ရန်', 'quick.problemSub': 'စက်ပစ္စည်းပျက်၊ ပစ္စည်းကုန်… ဓာတ်ပုံနှင့် မှတ်ချက်',
   'home.todayShift': 'ယနေ့ အလုပ်ချိန်', 'home.noShift': 'ယနေ့ အလုပ်ချိန် မရှိပါ', 'home.with': 'အတူ', 'home.justYou': 'သင်တစ်ယောက်တည်း',
   'home.punchReport': 'ကျွန်ုပ်၏ အချိန်မှတ်တမ်း', 'home.punchSub': 'သင်၏ အဝင်/အထွက် အချိန်များ',

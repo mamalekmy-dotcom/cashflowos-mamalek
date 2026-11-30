@@ -14,7 +14,8 @@ async function load(id: number) {
   return data as any
 }
 
-// Claims: Approve, then Mark paid when the money is sent. Reject from either.
+// Claims: Approve, then add to this month's salary (status paid, paid_at = when). Claims
+// are paid with salary, so they never become a cost in the FLR / Management reports.
 export async function decideClaim(id: number, action: 'approve' | 'paid' | 'reject'): Promise<Result> {
   const owner = await requireOwner()
   const doc = await load(id)
@@ -26,7 +27,7 @@ export async function decideClaim(id: number, action: 'approve' | 'paid' | 'reje
   }).eq('id', id)
   if (error) return { ok: false, message: error.message }
   refresh()
-  return { ok: true, message: status === 'paid' ? 'Marked paid.' : status === 'approved' ? 'Approved. Mark paid when the money is sent.' : 'Rejected.' }
+  return { ok: true, message: status === 'paid' ? "Added to this month's salary." : status === 'approved' ? 'Approved. Add it to their salary when you do payroll.' : 'Rejected.' }
 }
 
 // MC: Approve records it as approved medical leave (MC) on their HR leave, so their MC

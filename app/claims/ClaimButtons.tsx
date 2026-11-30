@@ -7,11 +7,12 @@ export default function ClaimButtons({ id, category, status }: { id: number; cat
   const [msg, setMsg] = useState('')
   const [pending, start] = useTransition()
   const router = useRouter()
+  const salaryMonth = new Date().toLocaleDateString('en-GB', { month: 'short', timeZone: 'Asia/Kuala_Lumpur' })
   const run = (fn: () => Promise<{ ok: boolean; message: string }>) => start(async () => { const r = await fn(); setMsg(r.message); if (r.ok) router.refresh() })
   const buttons = category === 'mc'
     ? status === 'new' ? [['Approve MC', () => decideMC(id, true)], ['Reject', () => decideMC(id, false)]] : []
     : status === 'new' ? [['Approve', () => decideClaim(id, 'approve')], ['Reject', () => decideClaim(id, 'reject')]]
-      : status === 'approved' || status === 'filed' ? [['Mark paid', () => decideClaim(id, 'paid')]] : []
+      : status === 'approved' || status === 'filed' ? [[`Add to ${salaryMonth} salary`, () => decideClaim(id, 'paid')]] : []
   if (!buttons.length && !msg) return null
   return (
     <div className="btnrow" style={{ marginTop: 8, flexWrap: 'wrap' }}>

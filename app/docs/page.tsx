@@ -83,7 +83,7 @@ export default async function DocCenter({ searchParams }: { searchParams: Promis
   const [files, waitingRows] = await Promise.all([
     cabinet(month),
     supabase.from('documents').select('id, kind, merchant, note, amount, doc_date, storage_path, app_users!documents_created_by_fkey(name)')
-      .eq('status', 'new').order('created_at', { ascending: false }).limit(50),
+      .eq('status', 'new').not('category', 'in', '(claim,mc)').order('created_at', { ascending: false }).limit(50),
   ])
   const waiting: DocRow[] = await Promise.all((waitingRows.data ?? []).map(async r => ({
     id: r.id, kind: r.kind, merchant: r.merchant, note: r.note, amount: r.amount, doc_date: r.doc_date,
@@ -102,7 +102,7 @@ export default async function DocCenter({ searchParams }: { searchParams: Promis
       {waiting.length ? (
         <section className="card attention">
           <p className="card-title">Waiting for you · {waiting.length}</p>
-          <p className="cap" style={{ marginTop: 0 }}>Claims and receipts. Accept turns them into a cost.</p>
+          <p className="cap" style={{ marginTop: 0 }}>Receipts. Accept turns them into a cost. Claims and MCs are on <Link href="/claims">Claims &amp; MC</Link> (paid with salary, not in the reports).</p>
           {waiting.map(doc => <ReviewDoc key={doc.id} doc={doc} today={today} />)}
         </section>
       ) : null}

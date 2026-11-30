@@ -7,12 +7,13 @@ import ClaimButtons from './ClaimButtons'
 export const dynamic = 'force-dynamic'
 
 const STATUS: Record<string, [string, string]> = {
-  new: ['Waiting', 'pending'], approved: ['Approved · not paid', 'approved'], filed: ['Approved · not paid', 'approved'],
-  paid: ['Paid', 'paid'], rejected: ['Rejected', 'rejected'],
+  new: ['Waiting', 'pending'], approved: ['Approved · for salary', 'approved'], filed: ['Approved · for salary', 'approved'],
+  paid: ['In salary', 'paid'], rejected: ['Rejected', 'rejected'],
 }
 const day = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '')
 
-// Claims & MC: everything the team sent from Me / (+). Claims: Approve → Mark paid.
+// Claims & MC: everything the team sent from Me / (+). Claims: Approve → add to salary
+// (paid with salary, never a cost in the reports).
 // MC: Approve records medical leave in HR. Filter: to do / all.
 export default async function Claims({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
   await requireOwner()
@@ -35,7 +36,7 @@ export default async function Claims({ searchParams }: { searchParams: Promise<{
   return (
     <div className="doc-page">
       <h1 className="ph">Claims &amp; MC</h1>
-      <p className="cap">What the team sent from their phones. {waiting} waiting{owed ? ` · ${rm(owed)} approved, not paid yet` : ''} · <Link href={all ? '/claims' : '/claims?all=1'}>{all ? 'Show to-do only' : 'Show all'}</Link></p>
+      <p className="cap">What the team sent from their phones. Claims are paid with salary, so they stay out of the FLR and Management reports. {waiting} waiting{owed ? ` · ${rm(owed)} approved, to add to salary` : ''} · <Link href={all ? '/claims' : '/claims?all=1'}>{all ? 'Show to-do only' : 'Show all'}</Link></p>
       {rows.length ? rows.map(r => {
         const [label, pill] = STATUS[r.status] ?? [r.status, '']
         const url = r.storage_path ? signed.get(r.storage_path) : null
@@ -47,7 +48,7 @@ export default async function Claims({ searchParams }: { searchParams: Promise<{
                 <span className="doc-title" style={{ display: 'block' }}>
                   {r.category === 'mc' ? `🩺 MC · ${day(r.start_date)}${r.end_date && r.end_date !== r.start_date ? ` – ${day(r.end_date)}` : ''}` : `🧾 ${rm(Number(r.amount))} · ${r.note ?? ''}`}
                 </span>
-                <span className="cap">{r.app_users?.name ?? '?'} · sent {day(String(r.created_at).slice(0, 10))}{r.category === 'claim' && r.doc_date ? ` · receipt ${day(r.doc_date)}` : ''}{r.paid_at ? ` · paid ${day(String(r.paid_at).slice(0, 10))}` : ''}{r.drive_link ? <> · <a href={r.drive_link} target="_blank" rel="noreferrer">Drive</a></> : null}</span>
+                <span className="cap">{r.app_users?.name ?? '?'} · sent {day(String(r.created_at).slice(0, 10))}{r.category === 'claim' && r.doc_date ? ` · receipt ${day(r.doc_date)}` : ''}{r.paid_at ? ` · in ${new Date(r.paid_at).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' })} salary` : ''}{r.drive_link ? <> · <a href={r.drive_link} target="_blank" rel="noreferrer">Drive</a></> : null}</span>
               </span>
               <span className={`pill ${pill}`}>{label}</span>
             </div>

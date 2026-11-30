@@ -20,7 +20,7 @@ export async function setShift(userId: number, day: string, code: string): Promi
 }
 
 export async function decideOvertime(id: number, approve: boolean): Promise<Result> {
-  const owner = await requireOwner()
+  const owner = await requireTab('/team') // managers approve OT too
   const { error } = await supabase
     .from('ot_requests')
     .update({ status: approve ? 'approved' : 'denied', decided_by: owner.id })

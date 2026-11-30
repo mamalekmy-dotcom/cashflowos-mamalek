@@ -128,11 +128,11 @@ async function Report({ people, month }: { people: Person[]; month: string }) {
   )
 }
 
-async function Shifts() {
+async function Shifts({ owner }: { owner: boolean }) {
   const { data } = await supabase.from('shift_types').select('code, start_time, end_time, break_minutes, start2, end2').order('code')
   return (
     <>
-      <ShiftForm />
+      {owner ? <ShiftForm /> : <p className="cap">Shift hours are set by the owners.</p>}
       <table className="tbl" style={{ maxWidth: 640 }}>
         <tbody>
           {(data ?? []).map(s => (
@@ -148,13 +148,16 @@ async function Shifts() {
   )
 }
 
-async function Shop() {
+async function Shop({ owner }: { owner: boolean }) {
   const { data } = await supabase.from('app_settings').select('value').eq('key', 'shop_pin').maybeSingle()
-  return <PinForm saved={(data?.value as { lat: number; lng: number; radius: number } | undefined) ?? null} />
+  const pin = (data?.value as { lat: number; lng: number; radius: number } | undefined) ?? null
+  if (!owner) return <p className="cap">{pin ? `Clock-in is allowed within ${pin.radius} m of the shop (${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}). Only owners change it.` : 'No shop pin set yet. Owners set it.'}</p>
+  return <PinForm saved={pin} />
 }
 
 export default async function TalentHQ({ searchParams }: { searchParams: Promise<{ tab?: string; week?: string; month?: string }> }) {
-  await requireTab('/team')
+  const me = await requireTab('/team')
+  const owner = me.role === 'owner'
   const { tab = 'week', week, month } = await searchParams
   const today = todayISO()
   const monday = new Date(`${today}T00:00:00Z`)
@@ -165,7 +168,7 @@ export default async function TalentHQ({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <h1 className="ph">Team Roster</h1>
+      <h1 className="ph">Talent HQ</h1>
       <p className="cap">Team, roster and overtime.</p>
       <div className="btnrow" style={{ flexWrap: 'wrap', marginBottom: 16 }}>
         {TABS.map(([key, label]) => (
@@ -177,8 +180,8 @@ export default async function TalentHQ({ searchParams }: { searchParams: Promise
       </div>
       {tab === 'ot' ? <Overtime /> : null}
       {tab === 'report' ? <Report people={people} month={/^\d{4}-\d{2}$/.test(month ?? '') ? (month as string) : today.slice(0, 7)} /> : null}
-      {tab === 'shift' ? <Shifts /> : null}
-      {tab === 'shop' ? <Shop /> : null}
+      {tab === 'shift' ? <Shifts owner={owner} /> : null}
+      {tab === 'shop' ? <Shop owner={owner} /> : null}
       {tab === 'week' ? <Week people={people} start={/^\d{4}-\d{2}-\d{2}$/.test(week ?? '') ? (week as string) : iso(monday)} /> : null}
     </>
   )

@@ -591,3 +591,10 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .crew-off { opacity: .55; }
 .crew-today { border-color: var(--clay); }
 .crew-steps { margin: 0; padding-left: 20px; line-height: 1.7; }
+
+/* Manager Home: Today at a glance, HUB */
+.glance-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.glance-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper-2); text-decoration: none; color: var(--ink); }
+.glance-tile .v { font-size: 22px; font-weight: 700; }
+.glance-tile.wide { grid-column: 1 / -1; }
+.hub-grid { grid-template-columns: repeat(3, 1fr); }

@@ -13,19 +13,27 @@ import { revalidatePath } from 'next/cache'
 import { claim, executeClaimed, summarizeResult } from '@/lib/actions'
 import { editMessageReplyMarkup, sendMessage } from '@/lib/telegram'
 import { logRun } from '@/lib/runs'
-import { requireOwner } from '@/lib/auth'
+import { getCurrentUser } from '@/lib/auth'
+import { accessLevel } from '@/lib/access'
+import { supabase } from '@/lib/supabase'
 
-// In-app decisions are owners only, re-checked here rather than trusting the page.
-// Stamp the decider's Telegram id when we know it, so the history shows who it was.
-async function approverId(): Promise<number | null> {
-  const owner = await requireOwner()
-  return owner.telegram_id ?? (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_CHAT_ID) : null)
+// In-app decisions: owners decide anything; managers (Escor-style) decide bills only
+// (stock-* actions). Re-checked here rather than trusting the page. Stamp the decider's
+// Telegram id when we know it, so the history shows who it was.
+async function approverId(id: number): Promise<number | null> {
+  const user = await getCurrentUser()
+  if (!user) throw new Error('Please log in again.')
+  if (user.role !== 'owner') {
+    const { data } = await supabase.from('agent_actions').select('agent_key').eq('id', id).maybeSingle()
+    if (accessLevel(user, '/approvals') !== 'edit' || !String(data?.agent_key ?? '').startsWith('stock')) throw new Error('Only owners can decide this one.')
+  }
+  return user.telegram_id ?? (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_CHAT_ID) : null)
 }
 // Strip the HTML tags summarizeResult() uses for Telegram, for a plain in-app toast.
 const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
 
 export async function approveAction(id: number): Promise<{ ok: boolean; message: string }> {
-  const claimed = await claim(id, await approverId(), 'executing')
+  const claimed = await claim(id, await approverId(id), 'executing')
   if (!claimed) {
     revalidatePath('/approvals')
     return { ok: false, message: 'Already handled — nothing changed.' }
@@ -50,7 +58,7 @@ export async function approveAction(id: number): Promise<{ ok: boolean; message:
 }
 
 export async function rejectAction(id: number): Promise<{ ok: boolean; message: string }> {
-  const decidedBy = await approverId()
+  const decidedBy = await approverId(id)
   const claimed = await claim(id, decidedBy, 'rejected')
   if (!claimed) {
     revalidatePath('/approvals')

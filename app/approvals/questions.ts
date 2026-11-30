@@ -1,14 +1,14 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { requireOwner } from '@/lib/auth'
+import { requireTab } from '@/lib/auth'
 import { answerStockCategory, answerStockQuestion, resumeDraft } from '@/lib/stock-pipeline'
 
 // Answers a bill's question from the Approvals page, through the same functions as the
 // Telegram buttons. Owners only. The bot then asks the next question or sends the
 // Approve card, here and in Telegram.
 export async function answerDraft(value: string): Promise<{ ok: boolean; message: string }> {
-  await requireOwner()
+  await requireTab('/approvals') // bill questions: owners and managers
   try {
     let message: string
     if (/^sm[sid]:\d+:/.test(value)) {

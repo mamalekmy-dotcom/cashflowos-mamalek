@@ -19,7 +19,7 @@ export async function addPerson(input: { name: string; level: string; title: str
   const title = clean(input.title).slice(0, 40)
   const phone = clean(input.phone).slice(0, 20)
   if (name.length < 2) return fail('Type their name.')
-  if (!isLevel(input.level)) return fail('Pick Crew, Supervisor or Manager.')
+  if (!isLevel(input.level)) return fail('Pick Crew or Manager.')
   if (phone && !/^\+?[\d\s-]{8,20}$/.test(phone)) return fail('That phone number doesn\'t look right.')
   const { data: nos } = await supabase.from('hr_people').select('staff_no').not('staff_no', 'is', null)
   const { data: person, error } = await supabase.from('hr_people').insert({

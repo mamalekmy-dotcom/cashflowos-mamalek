@@ -14,6 +14,10 @@ export type Lang = (typeof LANGS)[number]['key']
 export const asLang = (s: string | null | undefined): Lang => (LANGS.some(l => l.key === s) ? (s as Lang) : 'en')
 
 const EN = {
+  'mgr.glance': 'Today at a glance', 'mgr.on': 'On now', 'mgr.break': 'On break', 'mgr.late': 'Late / not in', 'mgr.notYet': 'Not started yet', 'mgr.none': 'nobody',
+  'mgr.sales': 'Sales so far', 'mgr.vsLastWeek': 'same day last week', 'mgr.bills': 'Bills waiting', 'mgr.ot': 'OT to approve',
+  'mgr.talent': 'Talent HQ', 'mgr.talentSub': 'Roster · OT · report · shop pin', 'mgr.hub': 'HUB', 'mgr.hubSub': 'Every section you can open',
+  'mgr.reports': 'Reports', 'mgr.suppliers': 'Suppliers', 'mgr.stock': 'Stock', 'mgr.count': 'Stock count', 'mgr.roster': 'Roster',
   'nav.home': 'Home', 'nav.chat': 'Chat', 'nav.tasks': 'Tasks', 'nav.me': 'Me', 'nav.soon': 'Soon',
   'quick.title': 'Quick actions',
   'quick.scan': 'Scan a document', 'quick.scanSub': 'Bill, invoice or receipt: photo or PDF',
@@ -67,6 +71,10 @@ const EN = {
 export type Key = keyof typeof EN
 
 const MS: Partial<Record<Key, string>> = {
+  'mgr.glance': 'Ringkasan hari ini', 'mgr.on': 'Sedang bekerja', 'mgr.break': 'Sedang rehat', 'mgr.late': 'Lewat / belum masuk', 'mgr.notYet': 'Belum mula', 'mgr.none': 'tiada',
+  'mgr.sales': 'Jualan setakat ini', 'mgr.vsLastWeek': 'hari sama minggu lepas', 'mgr.bills': 'Bil menunggu', 'mgr.ot': 'OT untuk diluluskan',
+  'mgr.talent': 'Talent HQ', 'mgr.talentSub': 'Jadual · OT · laporan · pin kedai', 'mgr.hub': 'HUB', 'mgr.hubSub': 'Semua bahagian yang anda boleh buka',
+  'mgr.reports': 'Laporan', 'mgr.suppliers': 'Pembekal', 'mgr.stock': 'Stok', 'mgr.count': 'Kira stok', 'mgr.roster': 'Jadual',
   'nav.home': 'Utama', 'nav.chat': 'Sembang', 'nav.tasks': 'Tugasan', 'nav.me': 'Saya', 'nav.soon': 'Akan datang',
   'quick.title': 'Tindakan pantas',
   'quick.scan': 'Imbas dokumen', 'quick.scanSub': 'Bil, invois atau resit: gambar atau PDF',
@@ -119,6 +127,10 @@ const MS: Partial<Record<Key, string>> = {
 }
 
 const ZH: Partial<Record<Key, string>> = {
+  'mgr.glance': '今日概览', 'mgr.on': '正在上班', 'mgr.break': '休息中', 'mgr.late': '迟到 / 未打卡', 'mgr.notYet': '还没开始', 'mgr.none': '无',
+  'mgr.sales': '目前销售', 'mgr.vsLastWeek': '上周同日', 'mgr.bills': '待处理账单', 'mgr.ot': '待批加班',
+  'mgr.talent': 'Talent HQ', 'mgr.talentSub': '排班 · 加班 · 报告 · 店铺定位', 'mgr.hub': 'HUB', 'mgr.hubSub': '你可以打开的所有功能',
+  'mgr.reports': '报表', 'mgr.suppliers': '供应商', 'mgr.stock': '库存', 'mgr.count': '盘点', 'mgr.roster': '排班',
   'nav.home': '首页', 'nav.chat': '聊天', 'nav.tasks': '任务', 'nav.me': '我的', 'nav.soon': '即将推出',
   'quick.title': '快捷操作',
   'quick.scan': '扫描文件', 'quick.scanSub': '账单、发票或收据：照片或 PDF',
@@ -171,6 +183,10 @@ const ZH: Partial<Record<Key, string>> = {
 }
 
 const MY: Partial<Record<Key, string>> = {
+  'mgr.glance': 'ယနေ့ အကျဉ်းချုပ်', 'mgr.on': 'အလုပ်လုပ်နေသူ', 'mgr.break': 'နားနေသူ', 'mgr.late': 'နောက်ကျ / မဝင်သေး', 'mgr.notYet': 'မစရသေး', 'mgr.none': 'မရှိ',
+  'mgr.sales': 'ယခုထိ အရောင်း', 'mgr.vsLastWeek': 'ပြီးခဲ့သည့်အပတ် ဤနေ့', 'mgr.bills': 'စောင့်နေသော ဘေလ်', 'mgr.ot': 'အတည်ပြုရန် OT',
+  'mgr.talent': 'Talent HQ', 'mgr.talentSub': 'အချိန်ဇယား · OT · အစီရင်ခံစာ · ဆိုင်တည်နေရာ', 'mgr.hub': 'HUB', 'mgr.hubSub': 'သင်ဖွင့်နိုင်သော အပိုင်းအားလုံး',
+  'mgr.reports': 'အစီရင်ခံစာ', 'mgr.suppliers': 'ပေးသွင်းသူ', 'mgr.stock': 'ကုန်ပစ္စည်း', 'mgr.count': 'ကုန်ရေတွက်', 'mgr.roster': 'အချိန်ဇယား',
   'nav.home': 'ပင်မ', 'nav.chat': 'စကားပြော', 'nav.tasks': 'အလုပ်များ', 'nav.me': 'ကျွန်ုပ်', 'nav.soon': 'မကြာမီ',
   'quick.title': 'အမြန်လုပ်ဆောင်ချက်များ',
   'quick.scan': 'စာရွက်စာတမ်း စကင်ဖတ်ရန်', 'quick.scanSub': 'ဘေလ်၊ ငွေတောင်းခံလွှာ သို့မဟုတ် ပြေစာ: ဓာတ်ပုံ သို့မဟုတ် PDF',

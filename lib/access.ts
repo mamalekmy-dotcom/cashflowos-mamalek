@@ -3,11 +3,10 @@
 // out stays owners only: proxy.ts denies anything this file doesn't allow.
 // No server imports here, so the nav and the admin panel can use it in the browser.
 
-// Levels, like Escor: Crew, Supervisor, Manager. Owners get everything.
+// Levels, like Escor: Crew and Manager. Owners get everything.
 export const ROLES = [
   { key: 'owner', label: 'Owner', blurb: 'Everything.' },
-  { key: 'manager', label: 'Manager', blurb: 'Runs the shop: suppliers, stock and orders, bill approvals, COGS/FLR/Management reports, Doc Center, Team list.' },
-  { key: 'supervisor', label: 'Supervisor', blurb: 'Crew, plus roster, clock history and stock count.' },
+  { key: 'manager', label: 'Manager', blurb: 'Runs the shop: roster, OT and attendance, suppliers and orders, stock count, bills, sales dashboard.' },
   { key: 'crew', label: 'Crew', blurb: 'Clock in, scan bills, claims & MC, their own tasks, schedule and documents.' },
 ] as const
 export const LEVELS = ROLES.filter(r => r.key !== 'owner')
@@ -17,14 +16,13 @@ export type Role = (typeof ROLES)[number]['key']
 export type Level = 'edit' | 'view'
 export type AccessUser = { role: string; extra_tabs: string[] }
 
-const SUPERVISOR: Record<string, Level> = { '/team': 'edit', '/count': 'edit' }
 const ROLE_ACCESS: Record<Exclude<Role, 'owner'>, Record<string, Level>> = {
   crew: {},
-  supervisor: SUPERVISOR,
+  // Escor's manager: roster + OT + attendance, suppliers/orders/stock/bills, the sales
+  // dashboard. Shift times and the shop pin stay owner-only inside /team.
   manager: {
-    ...SUPERVISOR,
+    '/': 'edit', '/team': 'edit', '/count': 'edit',
     '/suppliers': 'edit', '/stock': 'edit', '/approvals': 'edit',
-    '/cogs': 'edit', '/flr': 'edit', '/mgmt': 'edit', '/docs': 'edit', '/people': 'edit',
   },
 }
 
@@ -61,7 +59,7 @@ export const GRANTABLE_TABS = [
 // what there (their own leave).
 // /me is their own page (profile, schedule, attendance, claims & MC, report a problem).
 // /scan and /docs: every crew may snap a bill (owners approve) and upload their own documents.
-const EVERYONE = ['/account', '/clock', '/chat', '/tasks', '/hr', '/me', '/scan', '/docs']
+const EVERYONE = ['/account', '/clock', '/chat', '/tasks', '/hr', '/me', '/scan', '/docs', '/hub']
 
 // The first part of a path, so /hr/leave follows the rule for /hr.
 const tabOf = (path: string) => '/' + (path.split('/')[1] ?? '')
@@ -92,7 +90,7 @@ export const showsTab = (user: AccessUser, href: string) => {
 // the Dashboard if they have it, otherwise their first tab. /account always works, so
 // nobody ends up on a dead page.
 export function homeFor(user: AccessUser): string {
-  if (user.role !== 'owner' && user.role !== 'manager') return '/clock'
+  if (user.role !== 'owner') return '/clock' // crew and managers land on Home (the clock)
   const first = GRANTABLE_TABS.find(t => accessLevel(user, t.href))
   return first ? first.href : '/account'
 }

@@ -1,5 +1,6 @@
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import { rm } from '@/lib/records'
+import { getCurrentUser } from '@/lib/auth'
 import Empty from '@/app/_components/Empty'
 import ApproveButtons from '@/app/_components/ApproveButtons'
 import { draftQuestions } from '@/lib/draft-question'
@@ -107,7 +108,11 @@ async function getHistory(): Promise<HistItem[]> {
 }
 
 export default async function Approvals() {
-  const [pending, history] = await Promise.all([getPending(), getHistory()])
+  const [allPending, allHistory, user] = await Promise.all([getPending(), getHistory(), getCurrentUser()])
+  // Managers see bills only; owners see everything.
+  const billsOnly = user?.role !== 'owner'
+  const pending = billsOnly ? allPending.filter(p => p.agent_key.startsWith('stock')) : allPending
+  const history = billsOnly ? allHistory.filter(h => String(h.agent ?? '').startsWith('stock')) : allHistory
   const yes = pending.filter(p => !p.expired && p.agent_key !== 'stock-draft')
   const asking = pending.filter(p => !p.expired && p.agent_key === 'stock-draft')
   const expired = pending.filter(p => p.expired)

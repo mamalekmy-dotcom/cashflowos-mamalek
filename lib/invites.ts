@@ -9,7 +9,7 @@ import { supabase } from './supabase'
 
 export const APP_URL = 'https://cashflowos-mamalek-blush.vercel.app'
 export const inviteUrl = (token: string) => `${APP_URL}/join/${token}`
-export const LEVEL_KEYS = ['manager', 'supervisor', 'crew'] as const
+export const LEVEL_KEYS = ['manager', 'crew'] as const
 export const isLevel = (s: string): s is (typeof LEVEL_KEYS)[number] => (LEVEL_KEYS as readonly string[]).includes(s)
 
 export type OpenInvite = { token: string; level: string; created_at: string }
@@ -20,7 +20,7 @@ export async function openInvites(): Promise<Map<number, OpenInvite>> {
 }
 
 export async function newInvite(personId: number, level: string, by: number): Promise<string> {
-  if (!isLevel(level)) throw new Error('Pick Crew, Supervisor or Manager.')
+  if (!isLevel(level)) throw new Error('Pick Crew or Manager.')
   await supabase.from('invites').delete().eq('person_id', personId).is('used_at', null)
   const token = randomBytes(12).toString('base64url')
   const { error } = await supabase.from('invites').insert({ token, person_id: personId, level, created_by: by })

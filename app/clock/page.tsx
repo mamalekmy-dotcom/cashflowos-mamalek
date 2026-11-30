@@ -9,6 +9,7 @@ import type { Dict } from '@/lib/i18n'
 import { glance, type Glance } from '@/lib/manager'
 import { supabase } from '@/lib/supabase'
 import PunchDial from './PunchDial'
+import { BarChart3, Boxes, CalendarDays, ChevronRight, ClipboardList, FileText, FolderOpen, History, LayoutGrid, ScanLine, Truck, Users } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,7 +18,7 @@ export const dynamic = 'force-dynamic'
 // Owners go to the Attendance tab instead.
 export default async function Home() {
   const { user, t } = await crewContext()
-  if (user.role === 'owner') redirect('/?tab=attendance')
+  if (user.role === 'owner') redirect('/overview?tab=attendance')
   const today = todayISO()
 
   const [{ data: recent }, [todayRow], report] = await Promise.all([
@@ -34,37 +35,36 @@ export default async function Home() {
 
   return (
     <div className="clock-page">
-      {manager ? <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}><Link href="/hub" className="btn ghost">▦ {t['mgr.hub']}</Link></div> : null}
-      <PunchDial t={t} state={now.state} since={now.since} shiftPunches={shiftPunches} breakAllowance={breakAllowance(todayRow?.shift ?? null)} />
-
-      <section className="card crew-card">
-        <p className="rowlabel" style={{ margin: 0 }}>{t['home.todayShift']}</p>
-        {todayRow?.shift ? (
-          <>
-            <p className="crew-big">{todayRow.code} · {shiftText(todayRow.shift)}</p>
-            <p className="cap" style={{ margin: 0 }}>{t['home.with']}: {todayRow.mates.length ? todayRow.mates.join(', ') : t['home.justYou']}</p>
-          </>
-        ) : <p className="crew-big" style={{ opacity: 0.6 }}>{t['home.noShift']}</p>}
+      <section className="crew-head">
+        <div className="hm-top">
+          <span>{user.name.split(' ')[0]}</span>
+          {manager ? <Link href="/hub" className="crew-hub"><LayoutGrid size={15} strokeWidth={1.8} aria-hidden="true" /> {t['mgr.hub']}</Link>
+            : <span>{new Date(`${today}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}</span>}
+        </div>
+        <PunchDial t={t} state={now.state} since={now.since} shiftPunches={shiftPunches} breakAllowance={breakAllowance(todayRow?.shift ?? null)} />
+        <div className="crew-shift">
+          <span className="crew-shift-l">{t['home.todayShift']}</span>
+          {todayRow?.shift ? (
+            <>
+              <b>{todayRow.code} · {shiftText(todayRow.shift)}</b>
+              <span className="crew-shift-l">{t['home.with']}: {todayRow.mates.length ? todayRow.mates.join(', ') : t['home.justYou']}</span>
+            </>
+          ) : <b>{t['home.noShift']}</b>}
+        </div>
       </section>
 
-      <Link href="/me/attendance" className="sb-card team-row">
-        <span className="sb-ico" aria-hidden="true">🕓</span>
-        <span style={{ flex: 1 }}>
-          <span className="doc-title" style={{ display: 'block' }}>{t['home.punchReport']}</span>
-          <span className="cap">{t['home.hours']}: {hoursText(report.minutes)} · {t['home.days']}: {report.days.length}</span>
-        </span>
-        <span aria-hidden="true">›</span>
+      <Link href="/me/attendance" className="hm-row">
+        <span className="hm-ico"><History size={19} strokeWidth={1.6} aria-hidden="true" /></span>
+        <span className="hm-text">{t['home.punchReport']}<small>{t['home.hours']}: {hoursText(report.minutes)} · {t['home.days']}: {report.days.length}</small></span>
+        <ChevronRight size={18} strokeWidth={1.6} aria-hidden="true" />
       </Link>
 
       {g ? <ManagerGlance g={g} t={t} /> : null}
       {manager ? (
-        <Link href="/team" className="sb-card team-row">
-          <span className="sb-ico" aria-hidden="true">👥</span>
-          <span style={{ flex: 1 }}>
-            <span className="doc-title" style={{ display: 'block' }}>{t['mgr.talent']}</span>
-            <span className="cap">{t['mgr.talentSub']}</span>
-          </span>
-          <span aria-hidden="true">›</span>
+        <Link href="/team" className="hm-row">
+          <span className="hm-ico"><Users size={19} strokeWidth={1.6} aria-hidden="true" /></span>
+          <span className="hm-text">{t['mgr.talent']}<small>{t['mgr.talentSub']}</small></span>
+          <ChevronRight size={18} strokeWidth={1.6} aria-hidden="true" />
         </Link>
       ) : null}
 
@@ -72,17 +72,17 @@ export default async function Home() {
       <div className="crew-tiles">
         {manager ? (
           <>
-            <Link href="/" className="crew-tile"><span aria-hidden="true">📊</span>{t['mgr.reports']}</Link>
-            <Link href="/suppliers" className="crew-tile"><span aria-hidden="true">🚚</span>{t['mgr.suppliers']}</Link>
-            <Link href="/approvals" className="crew-tile"><span aria-hidden="true">🧾</span>{t['mgr.bills']}</Link>
-            <Link href="/team" className="crew-tile"><span aria-hidden="true">🗓️</span>{t['mgr.roster']}</Link>
-            <Link href="/stock" className="crew-tile"><span aria-hidden="true">📦</span>{t['mgr.stock']}</Link>
-            <Link href="/count" className="crew-tile"><span aria-hidden="true">🧮</span>{t['mgr.count']}</Link>
+            <Link href="/" className="crew-tile"><span className="hm-ico"><BarChart3 size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.reports']}</Link>
+            <Link href="/suppliers" className="crew-tile"><span className="hm-ico"><Truck size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.suppliers']}</Link>
+            <Link href="/approvals" className="crew-tile"><span className="hm-ico"><FileText size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.bills']}</Link>
+            <Link href="/team" className="crew-tile"><span className="hm-ico"><CalendarDays size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.roster']}</Link>
+            <Link href="/stock" className="crew-tile"><span className="hm-ico"><Boxes size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.stock']}</Link>
+            <Link href="/count" className="crew-tile"><span className="hm-ico"><ClipboardList size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.count']}</Link>
           </>
         ) : null}
-        {!manager && countOpen ? <Link href="/count" className="crew-tile"><span aria-hidden="true">🧮</span>{t['mgr.count']}</Link> : null}
-        <Link href="/scan" className="crew-tile"><span aria-hidden="true">📷</span>{t['home.scanBill']}</Link>
-        <Link href="/docs" className="crew-tile"><span aria-hidden="true">📁</span>{t['home.docs']}</Link>
+        {!manager && countOpen ? <Link href="/count" className="crew-tile"><span className="hm-ico"><ClipboardList size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.count']}</Link> : null}
+        <Link href="/scan" className="crew-tile"><span className="hm-ico"><ScanLine size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['home.scanBill']}</Link>
+        <Link href="/docs" className="crew-tile"><span className="hm-ico"><FolderOpen size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['home.docs']}</Link>
       </div>
     </div>
   )
@@ -100,13 +100,13 @@ function ManagerGlance({ g, t }: { g: Glance; t: Dict }) {
         <Link href="/team?tab=ot" className="glance-tile"><span className="v">{g.ot}</span><span className="cap">{t['mgr.ot']}</span></Link>
         <Link href="/" className="glance-tile wide">
           <span className="v">{g.sales != null ? rm(g.sales) : '—'}</span>
-          <span className="cap">{t['mgr.sales']}{g.lastWeek != null ? ` · ${t['mgr.vsLastWeek']} ${rm(g.lastWeek)}` : ''}{diff != null ? ` (${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(0)}%)` : ''}</span>
+          <span className="cap">{t['mgr.sales']}{g.lastWeek != null ? ` · ${t['mgr.vsLastWeek']} ${rm(g.lastWeek)}` : ''}{diff != null ? ` (${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(0)}%)` : ''}</span>
         </Link>
       </div>
-      <p className="cap" style={{ margin: '10px 0 2px' }}><strong>🟢 {t['mgr.on']}:</strong> {list(g.on)}</p>
-      {g.onBreak.length ? <p className="cap" style={{ margin: '2px 0' }}><strong>☕ {t['mgr.break']}:</strong> {list(g.onBreak)}</p> : null}
-      <p className="cap" style={{ margin: '2px 0' }}><strong>🔴 {t['mgr.late']}:</strong> {list(g.late)}</p>
-      {g.notYet.length ? <p className="cap" style={{ margin: '2px 0' }}><strong>⏳ {t['mgr.notYet']}:</strong> {list(g.notYet)}</p> : null}
+      <p className="cap" style={{ margin: '10px 0 2px' }}><strong><i className="dot ok" /> {t['mgr.on']}:</strong> {list(g.on)}</p>
+      {g.onBreak.length ? <p className="cap" style={{ margin: '2px 0' }}><strong><i className="dot wait" /> {t['mgr.break']}:</strong> {list(g.onBreak)}</p> : null}
+      <p className="cap" style={{ margin: '2px 0' }}><strong><i className="dot bad" /> {t['mgr.late']}:</strong> {list(g.late)}</p>
+      {g.notYet.length ? <p className="cap" style={{ margin: '2px 0' }}><strong><i className="dot" /> {t['mgr.notYet']}:</strong> {list(g.notYet)}</p> : null}
     </section>
   )
 }

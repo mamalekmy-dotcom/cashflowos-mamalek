@@ -1,6 +1,6 @@
 'use client'
 
-import { useRouter, useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useTransition } from 'react'
 
 // Today / Yesterday / a calendar date for one Dashboard section. The day sits in the URL
@@ -8,6 +8,7 @@ import { useTransition } from 'react'
 export default function DayPicker({ param, day, today, yesterday }: { param: string; day: string; today: string; yesterday: string }) {
   const router = useRouter()
   const params = useSearchParams()
+  const path = usePathname()
   const [pending, start] = useTransition()
 
   const go = (next: string) => {
@@ -16,7 +17,7 @@ export default function DayPicker({ param, day, today, yesterday }: { param: str
     if (next === today) q.delete(param)
     else q.set(param, next)
     const qs = q.toString()
-    start(() => router.push(qs ? `/?${qs}` : '/', { scroll: false }))
+    start(() => router.push(qs ? `${path}?${qs}` : path, { scroll: false }))
   }
 
   return (

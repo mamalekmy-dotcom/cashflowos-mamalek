@@ -621,3 +621,85 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .lc-day.mini { min-height: 40px; }
 .lc-day.shut { background: transparent; color: var(--ink-soft); opacity: .45; cursor: default; }
 .lc-dot.shut { background: var(--line); }
+
+/* ============================================================
+   NEW LOOK (1 Dec 2026): dark laptop side menu, line icons, Escor-style quick
+   actions sheet, owner Home with the clay header. No emoji in menus.
+   ============================================================ */
+.side { background: #26211C; border-right: 0; color: #BDB3A6; }
+.side .brand { color: #FFF8F2; }
+.side .nav-label { color: #8C8275; }
+.side .nav a { color: #BDB3A6; font-size: 13.5px; padding: 7px 10px; }
+.side .nav a:hover { background: rgba(255,255,255,.06); color: #FFF8F2; }
+.side .nav a.active { background: #3A332C; color: #FFF8F2; font-weight: 500; }
+.side .nav a.active svg { color: #E08A66; }
+.nav-item { display: inline-flex; align-items: center; gap: 10px; }
+.nav-item svg { flex: none; }
+.nav-quick { margin-top: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 10px; border: 0; border-radius: 10px; background: var(--clay); color: #fff; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.nav-quick:hover { background: var(--clay-deep); }
+.side .nav-badge { background: var(--clay); }
+
+/* phone bars: icons are svg now */
+.bottomnav a svg, .bottomnav .bn-more svg { display: block; }
+.bottomnav { align-items: center; }
+.crew-plus { display: flex; align-items: center; justify-content: center; font-size: 0; }
+.ms-grid a .ms-ico { display: flex; color: var(--clay-deep); }
+
+/* Quick actions sheet (QuickSheet.tsx), as in Escor Lite */
+.qs-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(33,28,22,.38); display: flex; align-items: flex-end; justify-content: center; }
+.qs-panel { width: 100%; max-width: 520px; background: var(--card); border-radius: 20px 20px 0 0; padding: 10px 16px calc(18px + env(safe-area-inset-bottom)); }
+@media (min-width: 769px) { .qs-backdrop { align-items: center; } .qs-panel { border-radius: 18px; } }
+.qs-handle { width: 40px; height: 4px; border-radius: 4px; background: var(--line-2); margin: 0 auto 14px; }
+.qs-title { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+.qs-list { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.qs-row { display: flex; align-items: center; gap: 14px; padding: 14px; text-decoration: none; color: var(--ink); border-top: 1px solid var(--line); }
+.qs-row:first-child { border-top: 0; }
+.qs-row:hover { background: rgba(33,28,22,.03); }
+.qs-row strong { display: block; font-size: 15px; font-weight: 600; }
+.qs-sub { display: block; font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; }
+.qs-ico { width: 42px; height: 42px; border-radius: 12px; background: var(--clay-tint); color: var(--clay-deep); display: flex; align-items: center; justify-content: center; flex: none; }
+
+/* Owner Home + Reports (app/page.tsx, app/reports/page.tsx) */
+.hm { max-width: 560px; margin: 0 auto; }
+.hm-head { background: #C2613F; color: #FFF8F2; border-radius: 18px; padding: 16px 18px 14px; }
+.hm-top { display: flex; justify-content: space-between; font-size: 13px; opacity: .92; }
+.hm-label { margin: 14px 0 0; font-size: 13px; opacity: .9; }
+.hm-big { margin: 2px 0; font-size: 34px; font-weight: 600; letter-spacing: -.01em; line-height: 1.15; }
+.hm-sub { margin: 0; font-size: 13px; display: flex; align-items: center; gap: 5px; }
+.hm-chart { display: block; width: 100%; height: 96px; margin: 12px 0 6px; color: #FFE7DB; }
+.hm-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11.5px; opacity: .92; }
+.hm-legend i { display: inline-block; width: 16px; vertical-align: middle; margin-right: 4px; border-top: 2px solid #FFE7DB; }
+.hm-legend i.hm-dash { border-top: 1.5px dashed #FFE7DB; opacity: .8; }
+.hm-strip { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 4px; margin: 10px 0 4px; text-decoration: none; color: var(--ink); }
+.hm-strip small { display: block; font-size: 11.5px; color: var(--ink-soft); }
+.hm-strip b { font-size: 15px; font-weight: 600; }
+.hm-strip span + span { border-left: 1px solid var(--line); }
+.hm-note { margin: 4px 2px 0; }
+.hm-section { font-size: 12px; font-weight: 600; color: var(--ink-soft); margin: 18px 2px 8px; }
+.hm-row { display: flex; align-items: center; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; text-decoration: none; color: var(--ink); font-size: 14.5px; }
+.hm-row:hover { border-color: var(--line-2); }
+.hm-row.quiet { color: var(--ink-soft); }
+.hm-row.quiet .hm-ico { background: rgba(33,28,22,.05); color: var(--ink-faint); }
+.hm-row > svg { color: var(--ink-faint); flex: none; }
+.hm-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--clay-tint); color: var(--clay-deep); display: flex; align-items: center; justify-content: center; flex: none; }
+.hm-text { flex: 1; min-width: 0; font-weight: 500; }
+.hm-text small { display: block; font-weight: 400; font-size: 12.5px; color: var(--ink-soft); margin-top: 1px; }
+.hm-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 6px 0 12px; }
+.hm-mid { font-size: 24px; font-weight: 600; margin: 2px 0; }
+.hm-spark { width: 110px; height: 36px; color: var(--clay); flex: none; }
+.home-tabs a svg { vertical-align: -3px; }
+
+/* Crew / manager Home: the clay header holds the punch dial and today's shift */
+.crew-head { background: #C2613F; color: #FFF8F2; border-radius: 18px; padding: 14px 16px 16px; margin-bottom: 12px; }
+.crew-head .dial-card { background: transparent; padding: 10px 0 4px; margin: 0; }
+.crew-head .dial-card .cap, .crew-head .dial-sub { color: #FFE7DB; }
+.crew-head .dial-ring circle { stroke: #FFE7DB; }
+.crew-head .dial-title.warn { color: #FFF1C9; }
+.crew-hub { display: inline-flex; align-items: center; gap: 5px; color: #FFF8F2; text-decoration: none; border: 1px solid rgba(255,248,242,.45); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; }
+.crew-shift { text-align: center; border-top: 1px solid rgba(255,248,242,.25); margin-top: 10px; padding-top: 10px; display: flex; flex-direction: column; gap: 2px; }
+.crew-shift b { font-size: 16px; font-weight: 600; }
+.crew-shift-l { font-size: 12.5px; opacity: .9; }
+.crew-tile .hm-ico { width: 44px; height: 44px; border-radius: 12px; }
+.crew-tile span.hm-ico { font-size: inherit; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-faint); vertical-align: 1px; }
+.dot.ok { background: var(--sage); } .dot.wait { background: var(--honey); } .dot.bad { background: var(--rust); }

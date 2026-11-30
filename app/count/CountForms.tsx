@@ -61,7 +61,7 @@ export function CountList({ month, items, editable }: { month: string; items: It
   const left = need.filter(i => !done.has(i.row)).length
   return (
     <>
-      <p className="cnt-progress"><strong>{need.length - left} of {need.length}</strong> counted{left ? ` · ${left} to go` : ' · all done 🎉'}</p>
+      <p className="cnt-progress"><strong>{need.length - left} of {need.length}</strong> counted{left ? ` · ${left} to go` : ' · all done'}</p>
       {sections.map(s => {
         const mine = items.filter(i => i.section === s)
         const main = mine.filter(i => !i.optional)

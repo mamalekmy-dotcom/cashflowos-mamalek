@@ -1,82 +1,51 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useState } from 'react'
 import { isComingSoon, showsTab, type AccessUser } from '@/lib/access'
+import { TabIcon, PlusIcon } from './icons'
+import QuickSheet from './QuickSheet'
+import { NAV_GROUPS, OWNER_QUICK, REPORT_PATHS } from './nav-data'
 
-// 👉 The desktop sidebar tabs, grouped under micro-cap section labels.
-//    Adding a tab? Add ONE line to the right group here, add the SAME tab to
-//    BottomNav.tsx (so it shows on phones too), say who can reach it in
-//    lib/access.ts (until you do, it's owners only), and create app/<name>/page.tsx.
-//    See docs/add-a-tab-prompt.md for the copy-paste prompt that does all three.
-export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[] }[] = [
-  { label: 'Overview', tabs: [
-    { href: '/', label: 'Dashboard' },
-    { href: '/report', label: 'Daily Report' },
-    { href: '/flr', label: 'FLR Report' },
-    { href: '/cogs', label: 'COGS Report' },
-    { href: '/mgmt', label: 'Management Report' },
-    { href: '/subscriptions', label: 'Subscriptions' },
-  ] },
-  { label: 'Work', tabs: [
-    { href: '/content', label: 'Content' },
-    { href: '/tasks', label: 'Tasks' },
-  ] },
-  { label: 'Robot', tabs: [
-    { href: '/csuite', label: 'AI C Suite' },
-    { href: '/approvals', label: 'Approvals' },
-    { href: '/employees', label: 'AI Employees' },
-    { href: '/vault', label: 'Vault' },
-  ] },
-  { label: 'Team', tabs: [
-    { href: '/people', label: 'Team' },
-    { href: '/team', label: 'Roster' },
-    { href: '/clock', label: 'Clock in' },
-    { href: '/team/history', label: 'Clock history' },
-    { href: '/hr', label: 'Leave' },
-    { href: '/claims', label: 'Claims & MC' },
-    { href: '/chat', label: 'Chat' },
-  ] },
-  { label: 'Purchasing', tabs: [
-    { href: '/suppliers', label: 'Suppliers' },
-    { href: '/stock', label: 'Stock' },
-    { href: '/count', label: 'Stock count' },
-    { href: '/scan', label: 'Scan' },
-    { href: '/docs', label: 'Doc Center' },
-  ] },
-  { label: 'Account', tabs: [
-    { href: '/admin', label: 'Settings' },
-    { href: '/account', label: 'My account' },
-  ] },
-]
-
-// Flat list kept for anything that wants every tab in one array.
+export { NAV_GROUPS }
 export const TABS = NAV_GROUPS.flatMap(g => g.tabs)
 
-// `pendingCount` is an optional seam: pass it (from a server component that
-// already knows the number) to show the clay 🙋 badge on Approvals. We never
-// fetch here — a client nav must stay free of its own server round-trips.
-// Only tabs this person can reach are listed. That's tidiness: proxy.ts does the blocking.
+// The laptop side menu (dark): line icons, grouped, a count on Approvals, and the
+// Quick actions button at the bottom for owners. Only tabs this person can reach are
+// listed; proxy.ts does the blocking.
 export default function Nav({ pendingCount, user }: { pendingCount?: number; user: AccessUser }) {
   const path = usePathname()
+  const [quick, setQuick] = useState(false)
   const groups = NAV_GROUPS
     .map(group => ({ ...group, tabs: group.tabs.filter(t => showsTab(user, t.href)) }))
     .filter(group => group.tabs.length > 0)
+  const active = (href: string) => (href === '/reports' ? REPORT_PATHS.includes(path) : path === href)
   return (
-    <nav className="nav">
-      {groups.map(group => (
-        <div className="nav-group" key={group.label}>
-          <p className="nav-label">{group.label}</p>
-          {group.tabs.map(t => (
-            <Link key={t.href} href={t.href} className={path === t.href ? 'active' : ''}>
-              <span>{t.label}</span>
-              {isComingSoon(user, t.href) ? <span className="bn-soon">Soon</span> : null}
-              {t.href === '/approvals' && pendingCount ? (
-                <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span>
-              ) : null}
-            </Link>
-          ))}
-        </div>
-      ))}
-    </nav>
+    <>
+      <nav className="nav">
+        {groups.map(group => (
+          <div className="nav-group" key={group.label}>
+            <p className="nav-label">{group.label}</p>
+            {group.tabs.map(t => (
+              <Link key={t.href} href={t.href} className={active(t.href) ? 'active' : ''}>
+                <span className="nav-item"><TabIcon href={t.href} size={18} /><span>{t.label}</span></span>
+                {isComingSoon(user, t.href) ? <span className="bn-soon">Soon</span> : null}
+                {t.href === '/approvals' && pendingCount ? (
+                  <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span>
+                ) : null}
+              </Link>
+            ))}
+          </div>
+        ))}
+      </nav>
+      {user.role === 'owner' ? (
+        <>
+          <button type="button" className="nav-quick" onClick={() => setQuick(true)}>
+            <PlusIcon size={18} strokeWidth={2} aria-hidden="true" /> Quick actions
+          </button>
+          <QuickSheet title="Quick actions" actions={OWNER_QUICK} open={quick} onClose={() => setQuick(false)} />
+        </>
+      ) : null}
+    </>
   )
 }

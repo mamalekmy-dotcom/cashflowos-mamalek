@@ -123,7 +123,7 @@ export default async function Approvals() {
 
   return (
     <>
-      <h1 className="ph">Approvals 🙋</h1>
+      <h1 className="ph">Approvals</h1>
       <p className="cap">What your robots want to do — approve or reject here, or from Telegram. Same decision either way.</p>
 
       {/* ---- Pending: the "needs your YES" list ---- */}
@@ -131,7 +131,7 @@ export default async function Approvals() {
       {!supabaseConfigured ? (
         <Empty />
       ) : yes.length === 0 ? (
-        <div className="empty">All clear — nothing is waiting for your YES right now. 🎉</div>
+        <div className="empty">All clear — nothing is waiting for your yes right now.</div>
       ) : (
         yes.map(p => (
           <div className="agent-card" key={p.id}>

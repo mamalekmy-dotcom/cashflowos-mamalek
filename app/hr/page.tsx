@@ -45,7 +45,7 @@ export default async function Leave({ searchParams }: { searchParams: Promise<{ 
     <div className="doc-page">
       <div className="card-head">
         <h1 className="ph">Leave</h1>
-        {hr ? <Link href="/hr/settings" className="btn ghost">⚙ Settings</Link> : null}
+        {hr ? <Link href="/hr/settings" className="btn ghost">Settings</Link> : null}
       </div>
       <p className="cap">Rule: max 1 person off per department per day (FOH, BOH). A 2nd can still apply; it&apos;s flagged as a clash.</p>
       <div className="sb-tabs" role="tablist" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
@@ -62,7 +62,7 @@ export default async function Leave({ searchParams }: { searchParams: Promise<{ 
               <div className={`admin-card${c ? ' lc-clash-card' : ''}`} key={r.id}>
                 <p className="rowlabel" style={{ marginBottom: 2 }}>{name(r.personId)} · {dept(r.personId)} · {typeNames[r.type] ?? r.type}</p>
                 <p className="cap" style={{ margin: 0 }}>{span(r.start, r.end)} · {r.days} day{r.days === 1 ? '' : 's'}{r.reason ? ` · ${r.reason}` : ''}</p>
-                <p className={c ? 'login-error' : 'cap'} style={{ margin: '6px 0 10px' }}>{c ? `⚠️ ${c}` : `✅ No clash in ${dept(r.personId)}.`}</p>
+                <p className={c ? 'login-error' : 'cap'} style={{ margin: '6px 0 10px' }}>{c ? c : `No clash in ${dept(r.personId)}.`}</p>
                 <DecideButtons id={r.id} version={r.version} clash={c || undefined} />
               </div>
             )
@@ -112,7 +112,7 @@ async function CalendarTab({ month, today, typeNames, live, ppl }: {
       </div>
       <LeaveCalendar cells={cells} today={today} typeNames={typeNames} />
       <p className="rowlabel" style={{ marginTop: 16 }}>Clashes in the next 60 days</p>
-      {upcoming.length ? upcoming.map(u => <p key={u} className="login-error" style={{ margin: '4px 0' }}>⚠️ {u}</p>) : <p className="cap">None. {DEPTS.join(' and ')} each have at most 1 person off per day.</p>}
+      {upcoming.length ? upcoming.map(u => <p key={u} className="login-error" style={{ margin: '4px 0' }}>{u}</p>) : <p className="cap">None. {DEPTS.join(' and ')} each have at most 1 person off per day.</p>}
     </>
   )
 }

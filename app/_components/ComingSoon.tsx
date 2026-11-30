@@ -1,3 +1,4 @@
+import { Construction } from 'lucide-react'
 import { redirect } from 'next/navigation'
 import { isComingSoon } from '@/lib/access'
 import { getCurrentUser } from '@/lib/auth'
@@ -11,7 +12,7 @@ export default async function ComingSoon({ href, title, text, children }: { href
   return (
     <div className="doc-page">
       <div className="card" style={{ textAlign: 'center', padding: '40px 24px' }}>
-        <p style={{ fontSize: 40, margin: 0 }} aria-hidden="true">🚧</p>
+        <p style={{ margin: 0, color: 'var(--clay-deep)' }} aria-hidden="true"><Construction size={40} strokeWidth={1.4} /></p>
         <h1 className="ph" style={{ marginTop: 8 }}>{title}: coming soon</h1>
         <p className="cap">{text}</p>
       </div>

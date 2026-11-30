@@ -1,4 +1,5 @@
 'use client'
+import { Store } from 'lucide-react'
 import { useMemo, useState, useTransition } from 'react'
 import { saveContact } from './actions'
 
@@ -105,7 +106,7 @@ export default function SupplierBook({ suppliers, products, today, monthLabel }:
       {tab === 'suppliers' ? suppliers.map(s => (
         <div className="sb-card" key={s.name}>
           <div className="sb-head">
-            <span className="sb-ico" aria-hidden="true">🏪</span>
+            <span className="sb-ico hm-ico" aria-hidden="true"><Store size={19} strokeWidth={1.6} /></span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <p className="doc-title">{s.name}</p>
               <p className="cap" style={{ margin: 0 }}>
@@ -114,9 +115,9 @@ export default function SupplierBook({ suppliers, products, today, monthLabel }:
             </div>
           </div>
           <div className="sb-actions">
-            <button type="button" onClick={() => setOrdering(s)}>🧺 Order</button>
-            {s.phone ? <a href={`tel:${s.phone}`}>📞 Call</a> : <span className="off">📞 Call</span>}
-            {s.phone ? <a href={`https://wa.me/${wa(s.phone)}`} target="_blank" rel="noreferrer">💬 WhatsApp</a> : <span className="off">💬 WhatsApp</span>}
+            <button type="button" onClick={() => setOrdering(s)}>Order</button>
+            {s.phone ? <a href={`tel:${s.phone}`}>Call</a> : <span className="off">Call</span>}
+            {s.phone ? <a href={`https://wa.me/${wa(s.phone)}`} target="_blank" rel="noreferrer">WhatsApp</a> : <span className="off">WhatsApp</span>}
           </div>
         </div>
       )) : (
@@ -145,9 +146,9 @@ export default function SupplierBook({ suppliers, products, today, monthLabel }:
                 </div>
                 {s ? (
                   <div className="sb-actions">
-                    {s.phone ? <a href={`tel:${s.phone}`}>📞 Call</a> : <span className="off">📞 Call</span>}
-                    {s.phone ? <a href={`https://wa.me/${wa(s.phone)}?text=${encodeURIComponent(`Hi ${s.name}, Mama Lek reorder: ${p.item}, qty: `)}`} target="_blank" rel="noreferrer">💬 WhatsApp reorder</a> : <span className="off">💬 WhatsApp reorder</span>}
-                    <button type="button" onClick={() => setOrdering(s)}>🧺 Order</button>
+                    {s.phone ? <a href={`tel:${s.phone}`}>Call</a> : <span className="off">Call</span>}
+                    {s.phone ? <a href={`https://wa.me/${wa(s.phone)}?text=${encodeURIComponent(`Hi ${s.name}, Mama Lek reorder: ${p.item}, qty: `)}`} target="_blank" rel="noreferrer">WhatsApp reorder</a> : <span className="off">WhatsApp reorder</span>}
+                    <button type="button" onClick={() => setOrdering(s)}>Order</button>
                   </div>
                 ) : null}
               </div>

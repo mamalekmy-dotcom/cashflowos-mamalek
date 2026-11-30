@@ -52,11 +52,11 @@ export async function attentionItems(today: string, food: MonthFood[]): Promise<
   const board = await safe(() => leaveBoard(today))
   if (board) {
     if (board.pending.length) {
-      out.push({ icon: '🌴', group: 'People', href: '/?tab=leaves', text: `**${plural(board.pending.length, 'leave request')}** waiting for approval.` })
+      out.push({ icon: '🌴', group: 'People', href: '/hr', text: `**${plural(board.pending.length, 'leave request')}** waiting for approval.` })
     }
     const zero = board.rows.filter(r => r.annualLeft !== null && r.annualLeft <= 0).map(r => r.name)
     if (zero.length) {
-      out.push({ icon: '🧑‍🍳', group: 'People', href: '/?tab=leaves', text: `**${`${zero.length} ${zero.length === 1 ? 'person' : 'people'}`} have 0 annual leave left**: ${zero.slice(0, 5).join(', ')}${zero.length > 5 ? '…' : ''}.` })
+      out.push({ icon: '🧑‍🍳', group: 'People', href: '/hr', text: `**${`${zero.length} ${zero.length === 1 ? 'person' : 'people'}`} have 0 annual leave left**: ${zero.slice(0, 5).join(', ')}${zero.length > 5 ? '…' : ''}.` })
     }
   }
   await safe(async () => {
@@ -130,7 +130,7 @@ export async function attentionItems(today: string, food: MonthFood[]): Promise<
     for (const [k, label, icon] of [['voids', 'Voided sales', '🧾'], ['discount', 'Discounts', '🏷️']] as const) {
       const now = sum(a, k), was = sum(b, k)
       if (was > 0 && now > was * 1.3 && now - was > 100) {
-        out.push({ icon, group: 'Costs', href: '/?tab=ops', text: `**${label} up ${Math.round(((now - was) / was) * 100)}%**: ${rm(now)} this month vs ${rm(was)} by the same day last month. Worth asking FOH why.` })
+        out.push({ icon, group: 'Costs', href: '/overview?tab=ops', text: `**${label} up ${Math.round(((now - was) / was) * 100)}%**: ${rm(now)} this month vs ${rm(was)} by the same day last month. Worth asking FOH why.` })
       }
     }
   })
@@ -153,7 +153,7 @@ export async function attentionItems(today: string, food: MonthFood[]): Promise<
         drops.push(`**${dayLabel(d)} sales ${rm(now)}**, ${Math.round((1 - now / usual) * 100)}% below a usual ${dayLabel(d).split(' ')[0]} (${rm(Math.round(usual))}).`)
       }
     }
-    for (const t of drops) out.push({ icon: '📉', group: 'Sales', href: '/?tab=sales', text: t })
+    for (const t of drops) out.push({ icon: '📉', group: 'Sales', href: '/overview?tab=sales', text: t })
   })
 
   // ---- Suppliers: spend well above the same point last month

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { FileText } from 'lucide-react'
 import { redirect } from 'next/navigation'
 import { getCurrentUser } from '@/lib/auth'
 import { rm, todayISO } from '@/lib/records'
@@ -30,9 +31,9 @@ function FileRow({ f, showFolder }: { f: CabinetFile; showFolder: boolean }) {
       {open ? (
         <a href={open} target="_blank" rel="noreferrer" className="doc-thumb" aria-label={`Open ${f.title}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {f.isImage && f.url ? <img src={f.url} alt="" /> : <span>📄</span>}
+          {f.isImage && f.url ? <img src={f.url} alt="" /> : <FileText size={22} strokeWidth={1.5} aria-hidden="true" />}
         </a>
-      ) : <span className="doc-thumb"><span>📄</span></span>}
+      ) : <span className="doc-thumb"><FileText size={22} strokeWidth={1.5} aria-hidden="true" /></span>}
       <div style={{ flex: 1, minWidth: 0 }}>
         <p className="doc-title">{f.title}</p>
         <p className="cap" style={{ margin: 0 }}>

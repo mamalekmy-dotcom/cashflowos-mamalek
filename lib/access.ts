@@ -21,7 +21,7 @@ const ROLE_ACCESS: Record<Exclude<Role, 'owner'>, Record<string, Level>> = {
   // Escor's manager: roster + OT + attendance, suppliers/orders/stock/bills, the sales
   // dashboard. Shift times and the shop pin stay owner-only inside /team.
   manager: {
-    '/': 'edit', '/team': 'edit', '/count': 'edit',
+    '/': 'edit', '/reports': 'edit', '/overview': 'edit', '/team': 'edit', '/count': 'edit',
     '/suppliers': 'edit', '/stock': 'edit', '/approvals': 'edit',
   },
 }

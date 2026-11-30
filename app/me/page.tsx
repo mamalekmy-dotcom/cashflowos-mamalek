@@ -1,4 +1,7 @@
 import Link from 'next/link'
+import { TabIcon } from '../_components/icons'
+
+const ICO: Record<string, string> = { '/me/schedule': '/team', '/me/attendance': '/team/history', '/me/leave': '/hr', '/me/requests': '/claims', '/me/install': '/hub' }
 import { GRANTABLE_TABS, levelName, showsTab } from '@/lib/access'
 import { crewContext } from '@/lib/crew'
 import { teamBalances } from '@/lib/hr/leave-board'
@@ -25,13 +28,13 @@ export default async function Me() {
   const row = (href: string, ico: string, title: string, sub: string, soon = false) => (
     soon ? (
       <div key={href} className="sb-card team-row crew-off" aria-disabled="true">
-        <span className="sb-ico" aria-hidden="true">{ico}</span>
+        <span className="sb-ico hm-ico" aria-hidden="true"><TabIcon href={ICO[href] ?? href} size={19} /></span>
         <span style={{ flex: 1 }}><span className="doc-title" style={{ display: 'block' }}>{title}</span><span className="cap">{sub}</span></span>
         <span className="bn-soon">{t['nav.soon']}</span>
       </div>
     ) : (
       <Link key={href} href={href} className="sb-card team-row">
-        <span className="sb-ico" aria-hidden="true">{ico}</span>
+        <span className="sb-ico hm-ico" aria-hidden="true"><TabIcon href={ICO[href] ?? href} size={19} /></span>
         <span style={{ flex: 1 }}><span className="doc-title" style={{ display: 'block' }}>{title}</span>{sub ? <span className="cap">{sub}</span> : null}</span>
         <span aria-hidden="true">›</span>
       </Link>
@@ -52,20 +55,20 @@ export default async function Me() {
       </Link>
 
       <p className="rowlabel" style={{ margin: '16px 0 8px' }}>{t['me.work']}</p>
-      {row('/me/schedule', '🗓️', t['me.schedule'], t['me.scheduleSub'])}
-      {row('/me/attendance', '🕓', t['me.attendance'], t['me.attendanceSub'])}
-      {row('/me/leave', '🌴', t['leave.title'], left != null ? `${t['leave.left']}: ${left} ${t['leave.days']}` : t['leave.apply'])}
-      {row('/me/requests', '🧾', t['me.requests'], t['me.requestsSub'])}
+      {row('/me/schedule', '', t['me.schedule'], t['me.scheduleSub'])}
+      {row('/me/attendance', '', t['me.attendance'], t['me.attendanceSub'])}
+      {row('/me/leave', '', t['leave.title'], left != null ? `${t['leave.left']}: ${left} ${t['leave.days']}` : t['leave.apply'])}
+      {row('/me/requests', '', t['me.requests'], t['me.requestsSub'])}
 
       {extra.length ? (
         <>
           <p className="rowlabel" style={{ margin: '16px 0 8px' }}>{t['me.more']}</p>
-          {extra.map(tab => row(tab.href, '📌', tab.label, ''))}
+          {extra.map(tab => row(tab.href, '', tab.label, ''))}
         </>
       ) : null}
 
       <p className="rowlabel" style={{ margin: '16px 0 8px' }}>{t['me.device']}</p>
-      {row('/me/install', '📲', t['me.install'], t['me.installSub'])}
+      {row('/me/install', '', t['me.install'], t['me.installSub'])}
 
       <p className="rowlabel" style={{ margin: '16px 0 8px' }}>{t['me.language']}</p>
       <LanguagePicker t={t} lang={user.lang ?? 'en'} />

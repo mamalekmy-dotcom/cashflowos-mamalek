@@ -31,7 +31,7 @@ export default async function Tasks() {
 
   return (
     <>
-      <h1 className="ph">Tasks ✅</h1>
+      <h1 className="ph">Tasks</h1>
       <p className="cap">Your ops to-dos, with overdue ones flagged.</p>
 
       <div className="grid">

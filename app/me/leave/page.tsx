@@ -30,7 +30,7 @@ export default async function MyLeave() {
   }
   const [balances, ahead, mine] = await Promise.all([
     teamBalances(year, today),
-    requestsBetween(addDays(today, 7), addDays(today, 70)),
+    requestsBetween(today, addDays(today, 130)),
     requestsBetween(`${year}-01-01`, `${year + 1}-12-31`),
   ])
   const b = balances.find(x => x.person.id === me.id)
@@ -41,6 +41,8 @@ export default async function MyLeave() {
     for (const d of datesBetween(r.start, r.end)) teamOff[d] = (teamOff[d] ?? 0) + 1
   }
   const myReqs = mine.filter(r => r.personId === me.id).sort((a, c) => c.start.localeCompare(a.start))
+  const myDays: Record<string, string> = {}
+  for (const r of myReqs) if (r.status === 'approved' || r.status === 'pending') for (const d of datesBetween(r.start, r.end)) myDays[d] = r.status
   // requestsBetween only returns live requests; that's what crew need to see.
   return (
     <div className="doc-page">
@@ -51,7 +53,7 @@ export default async function MyLeave() {
         <p className="v">{b?.left ?? '—'}{b?.entitled != null ? <span className="cap"> {t['leave.of']} {b.entitled} {t['leave.days']}</span> : null}</p>
         {b?.waiting ? <p className="s">{b.waiting} {t['leave.days']} {t['leave.waitingDays']}</p> : null}
       </div>
-      <LeaveApplyForm t={t} today={today} teamOff={teamOff} left={b?.left ?? null} />
+      <LeaveApplyForm t={t} today={today} teamOff={teamOff} mine={myDays} left={b?.left ?? null} />
       <p className="rowlabel" style={{ margin: '16px 0 8px' }}>{t['leave.mine']}</p>
       {myReqs.length ? myReqs.filter(r => r.type === AL || r.status !== 'cancelled').map(r => (
         <div key={r.id} className="sb-card team-row">

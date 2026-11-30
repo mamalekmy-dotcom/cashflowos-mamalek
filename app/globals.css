@@ -619,3 +619,5 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 @media (max-width: 560px) { .lc-day { min-height: 54px; } .lc-chip { font-size: 9px; } }
 
 .lc-day.mini { min-height: 40px; }
+.lc-day.shut { background: transparent; color: var(--ink-soft); opacity: .45; cursor: default; }
+.lc-dot.shut { background: var(--line); }

@@ -15,7 +15,7 @@ const MATCH_HEADERS = ['Kind', 'Receipt text', 'Sheet name']
 const NOT_STOCK = '(not stock)'
 
 // Column layout of the stock tabs, 1-based.
-const COL = { name: 1, volume: 2, uom: 3, price: 4, open: 6, day1: 8, day31: 38, close: 41 }
+const COL = { name: 1, volume: 2, uom: 3, price: 4, open: 6, day1: 8, day31: 38, bought: 39, close: 41 }
 const PURCHASE_FIRST_ROW = 3
 const PURCHASE_LAST_ROW = 34
 const SUPPLIER_ROW = 2
@@ -29,7 +29,7 @@ function doPost(e) {
     const req = JSON.parse(e.postData.contents)
     const secret = PropertiesService.getScriptProperties().getProperty('BOT_SECRET')
     if (!secret || req.secret !== secret) return out({ ok: false, error: 'forbidden' })
-    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt }[req.action]
+    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing }[req.action]
     if (!run) return out({ ok: false, error: 'unknown action' })
     const lock = LockService.getScriptLock()
     lock.waitLock(25000)
@@ -229,6 +229,55 @@ function syncOpening(req) {
     if (typeof v === 'number') { stock.getRange(it.row, COL.open).setValue(v); filled++ } else blank++
   })
   return { filled, blank }
+}
+
+// ------------------------------------------------------------------ month-end count
+// Every item on a month's stock tab, with what it had (opening + bought) and any closing
+// already keyed in. The app's Stock count page lists these for the team to count.
+function countList(req) {
+  const stock = book().getSheetByName(tabsFor(req.ym).stock)
+  if (!stock) throw new Error(`No ${tabsFor(req.ym).stock} tab yet`)
+  const vals = stock.getRange(1, 1, totalRow(stock) - 1, COL.close).getValues()
+  const num = v => (typeof v === 'number' && isFinite(v) ? v : 0)
+  const items = readItems(stock).map(it => {
+    const r = vals[it.row - 1]
+    return {
+      row: it.row, name: it.name, section: it.section, uom: it.uom, price: num(it.price),
+      open: num(r[COL.open - 1]), bought: num(r[COL.bought - 1]), close: typeof r[COL.close - 1] === 'number' ? r[COL.close - 1] : null,
+    }
+  })
+  return { tab: stock.getName(), items }
+}
+
+// The approved count: quantities into that month's CLOSING column, and into next month's
+// opening when its tab already exists. Each count names its row and item; a row whose
+// name changed is found by name instead. Formulas elsewhere in the column are kept.
+function writeClosing(req) {
+  const ss = book()
+  const stock = ss.getSheetByName(tabsFor(req.ym).stock)
+  if (!stock) throw new Error(`No ${tabsFor(req.ym).stock} tab`)
+  const place = (sheet, col) => {
+    const items = readItems(sheet)
+    const range = sheet.getRange(1, col, totalRow(sheet) - 1, 1)
+    const formulas = range.getFormulas()
+    const out = range.getValues().map((r, i) => [formulas[i][0] || r[0]])
+    let written = 0
+    const missing = []
+    req.counts.forEach(c => {
+      let it = items.find(x => x.row === c.row && same(x.name, c.name))
+      if (!it) { const named = items.filter(x => same(x.name, c.name)); if (named.length === 1) it = named[0] }
+      if (!it) { missing.push(c.name); return }
+      out[it.row - 1] = [Number(c.qty)]
+      written++
+    })
+    range.setValues(out)
+    return { written, missing }
+  }
+  const closing = place(stock, COL.close)
+  const [y, m] = req.ym.split('-').map(Number)
+  const next = ss.getSheetByName(tabsFor(m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`).stock)
+  const opening = next ? place(next, COL.open) : null
+  return { tab: stock.getName(), written: closing.written, missing: closing.missing, carried: opening ? opening.written : 0 }
 }
 
 function addTo(range, amount) {

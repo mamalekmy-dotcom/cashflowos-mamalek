@@ -458,6 +458,25 @@ create table if not exists stock_closed (
   closed_at timestamptz not null default now()
 );
 
+-- Month-end stock count from the app (/count). One row per stock-sheet item counted;
+-- the owner's Approve writes them into the sheet's CLOSING column and marks stock_closed.
+create table if not exists stock_count_entries (
+  month      text        not null,
+  row_no     integer     not null,
+  item       text        not null,
+  section    text        not null default '',
+  qty        numeric     not null,
+  counted_by bigint      references app_users(id) on delete set null,
+  counted_at timestamptz not null default now(),
+  primary key (month, row_no)
+);
+-- Who counts which sheet section.
+create table if not exists stock_count_sections (
+  section text   not null,
+  user_id bigint not null references app_users(id) on delete cascade,
+  primary key (section, user_id)
+);
+
 -- ------------------------------------------------------------
 -- Security: server-side only. Your Next.js server uses the SERVICE_ROLE key,
 -- which bypasses RLS. Enabling RLS with NO policies means anon/public gets
@@ -494,6 +513,8 @@ alter table stock_items   enable row level security;
 alter table stock_daily   enable row level security;
 alter table monthly_costs enable row level security;
 alter table stock_closed  enable row level security;
+alter table stock_count_entries  enable row level security;
+alter table stock_count_sections enable row level security;
 
 -- ------------------------------------------------------------
 -- Private storage bucket for uploaded photos/PDFs. public=false → the UI can only

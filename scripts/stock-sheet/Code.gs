@@ -29,7 +29,7 @@ function doPost(e) {
     const req = JSON.parse(e.postData.contents)
     const secret = PropertiesService.getScriptProperties().getProperty('BOT_SECRET')
     if (!secret || req.secret !== secret) return out({ ok: false, error: 'forbidden' })
-    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing }[req.action]
+    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing, repairMonth }[req.action]
     if (!run) return out({ ok: false, error: 'unknown action' })
     const lock = LockService.getScriptLock()
     lock.waitLock(25000)
@@ -239,14 +239,47 @@ function countList(req) {
   if (!stock) throw new Error(`No ${tabsFor(req.ym).stock} tab yet`)
   const vals = stock.getRange(1, 1, totalRow(stock) - 1, COL.close).getValues()
   const num = v => (typeof v === 'number' && isFinite(v) ? v : 0)
+  // Opening left blank (not carried over): last month's closing for the same item.
+  const before = book().getSheetByName(tabsFor(prevYm(req.ym)).stock)
+  const lastClose = {}
+  if (before) readItems(before).forEach(it => { lastClose[it.name.toUpperCase()] = before.getRange(it.row, COL.close).getValue() })
   const items = readItems(stock).map(it => {
     const r = vals[it.row - 1]
+    const open = typeof r[COL.open - 1] === 'number' ? r[COL.open - 1] : num(lastClose[it.name.toUpperCase()])
+    // What came in = the day columns themselves (TOTAL PURCHASES can be missing its formula).
+    const bought = r.slice(COL.day1 - 1, COL.day31).reduce((t, v) => t + num(v), 0)
     return {
       row: it.row, name: it.name, section: it.section, uom: it.uom, price: num(it.price),
-      open: num(r[COL.open - 1]), bought: num(r[COL.bought - 1]), close: typeof r[COL.close - 1] === 'number' ? r[COL.close - 1] : null,
+      open, bought: Math.round(bought * 1000) / 1000, close: typeof r[COL.close - 1] === 'number' ? r[COL.close - 1] : null,
     }
   })
   return { tab: stock.getName(), items }
+}
+
+// Puts back what a month tab lost: TOTAL PURCHASES quantity (=SUM of the day columns)
+// where it's blank, and Opening from last month's closing where it's blank.
+function repairMonth(req) {
+  const ss = book()
+  const stock = ss.getSheetByName(tabsFor(req.ym).stock)
+  const before = ss.getSheetByName(tabsFor(prevYm(req.ym)).stock)
+  if (!stock) throw new Error(`No ${tabsFor(req.ym).stock} tab`)
+  const last = totalRow(stock) - 1
+  const items = readItems(stock)
+  const col = c => { const r = stock.getRange(1, c, last, 1); const f = r.getFormulas(); return { r, out: r.getValues().map((v, i) => [f[i][0] || v[0]]) } }
+  const sumCol = col(COL.bought)
+  const openCol = col(COL.open)
+  const lastClose = {}
+  if (before) readItems(before).forEach(it => { lastClose[it.name.toUpperCase()] = before.getRange(it.row, COL.close).getValue() })
+  let sums = 0
+  let opens = 0
+  items.forEach(it => {
+    if (sumCol.out[it.row - 1][0] === '') { sumCol.out[it.row - 1] = [`=SUM(H${it.row}:AL${it.row})`]; sums++ }
+    const v = lastClose[it.name.toUpperCase()]
+    if (openCol.out[it.row - 1][0] === '' && typeof v === 'number') { openCol.out[it.row - 1] = [v]; opens++ }
+  })
+  if (sums) sumCol.r.setValues(sumCol.out)
+  if (opens) openCol.r.setValues(openCol.out)
+  return { tab: stock.getName(), sums, opens }
 }
 
 // The approved count: quantities into that month's CLOSING column, and into next month's

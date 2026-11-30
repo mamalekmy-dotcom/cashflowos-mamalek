@@ -2,11 +2,23 @@
 // through these actions. Script property BOT_SECRET must match STOCK_SCRIPT_SECRET in Vercel.
 // It works on the sheet named by SHEET_ID, whichever file the script itself sits in.
 
-// "Copy of Stock 2026 Test or AI DASHBOARD" (Google Sheet). The bot writes bills here
-// and the COGS Report reads it. Change this one line to move to another sheet.
-const SHEET_ID = '1ByUebLuUYp8neYAZEhglIVVzi5__3Bc2Vm2w8EwwmUU'
-let openBook = null
-const book = () => openBook || (openBook = SpreadsheetApp.openById(SHEET_ID))
+// One stock workbook a year. 2026 is "Copy of Stock 2026 Test or AI DASHBOARD"; later
+// years are made by newYear() ("Stock 2027", ...) and their ids kept in the script
+// property SHEET_<year>. Each request works in the year of its month or date (ACTIVE_YM);
+// bookFor(ym) reaches another year, e.g. December's closing into January's opening.
+const SHEET_ID = '1ByUebLuUYp8neYAZEhglIVVzi5__3Bc2Vm2w8EwwmUU' // 2026
+const openBooks = {}
+let ACTIVE_YM = ''
+const sheetIdFor = year => (Number(year) <= 2026 ? SHEET_ID : PropertiesService.getScriptProperties().getProperty('SHEET_' + year))
+const hasBook = ym => Boolean(sheetIdFor(String(ym).slice(0, 4)))
+function bookFor(ym) {
+  const year = String(ym || ACTIVE_YM || todayYm()).slice(0, 4)
+  let id = sheetIdFor(year)
+  if (!id) id = SHEET_ID // no workbook for that year yet: stay on the one we have
+  return openBooks[id] || (openBooks[id] = SpreadsheetApp.openById(id))
+}
+const book = () => bookFor(ACTIVE_YM)
+function todayYm() { return Utilities.formatDate(new Date(), 'Asia/Kuala_Lumpur', 'yyyy-MM') }
 
 const LOG_TAB = 'Receipt Log'
 const MATCH_TAB = 'Bot Matches'
@@ -29,7 +41,8 @@ function doPost(e) {
     const req = JSON.parse(e.postData.contents)
     const secret = PropertiesService.getScriptProperties().getProperty('BOT_SECRET')
     if (!secret || req.secret !== secret) return out({ ok: false, error: 'forbidden' })
-    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing, repairMonth }[req.action]
+    ACTIVE_YM = /^\d{4}-\d{2}/.test(String(req.ym || '')) ? req.ym.slice(0, 7) : /^\d{4}-\d{2}/.test(String(req.date || '')) ? req.date.slice(0, 7) : todayYm()
+    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing, repairMonth, newYear, stockYears }[req.action]
     if (!run) return out({ ok: false, error: 'unknown action' })
     const lock = LockService.getScriptLock()
     lock.waitLock(25000)
@@ -70,9 +83,18 @@ function mgmtReport(req) {
 }
 
 // The sheet as an .xlsx, for the app's morning COGS refresh. Read only.
-function stockFile() {
-  const file = DriveApp.getFileById(SHEET_ID)
-  const xlsx = UrlFetchApp.fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=xlsx`, {
+// The years that have a workbook, for the app's morning read.
+function stockYears() {
+  const years = []
+  for (let y = 2026; y <= Number(todayYm().slice(0, 4)) + 1; y++) if (sheetIdFor(y)) years.push(y)
+  return { years }
+}
+
+function stockFile(req) {
+  const id = sheetIdFor((req && req.year) || 2026)
+  if (!id) throw new Error('No workbook for ' + req.year)
+  const file = DriveApp.getFileById(id)
+  const xlsx = UrlFetchApp.fetch(`https://docs.google.com/spreadsheets/d/${id}/export?format=xlsx`, {
     headers: { Authorization: `Bearer ${ScriptApp.getOAuthToken()}` },
   })
   return { name: file.getName(), modified: file.getLastUpdated().toISOString(), data: Utilities.base64Encode(xlsx.getBlob().getBytes()) }
@@ -130,10 +152,10 @@ function readSuppliers(sheet) {
 
 // Falls back to the newest existing tabs when the receipt's month has none yet.
 function latestTabs(ym) {
-  const ss = book()
   let at = ym
   for (let i = 0; i < 24; i++) {
     const t = tabsFor(at)
+    const ss = bookFor(at)
     const stock = ss.getSheetByName(t.stock)
     const purchase = ss.getSheetByName(t.purchase)
     if (stock && purchase) return { stock, purchase }
@@ -182,12 +204,13 @@ function addAlias(req) {
 }
 
 function ensureMonth(req) {
-  const ss = book()
+  const ss = bookFor(req.ym)
   const t = tabsFor(req.ym)
   if (ss.getSheetByName(t.stock) && ss.getSheetByName(t.purchase)) return { created: false, stock: t.stock, purchase: t.purchase }
   const before = tabsFor(prevYm(req.ym))
-  const oldStock = ss.getSheetByName(before.stock)
-  const oldPurchase = ss.getSheetByName(before.purchase)
+  const oldBook = bookFor(prevYm(req.ym))
+  const oldStock = oldBook.getSheetByName(before.stock)
+  const oldPurchase = oldBook.getSheetByName(before.purchase)
   if (!oldStock || !oldPurchase) throw new Error(`Previous month tabs missing: ${before.stock}`)
 
   const stock = ss.getSheetByName(t.stock) || oldStock.copyTo(ss).setName(t.stock)
@@ -214,11 +237,10 @@ function ensureMonth(req) {
 
 // After a stock count: bring last month's Closing into this month's Opening.
 function syncOpening(req) {
-  const ss = book()
   const t = tabsFor(req.ym)
   const before = tabsFor(prevYm(req.ym))
-  const stock = ss.getSheetByName(t.stock)
-  const oldStock = ss.getSheetByName(before.stock)
+  const stock = bookFor(req.ym).getSheetByName(t.stock)
+  const oldStock = bookFor(prevYm(req.ym)).getSheetByName(before.stock)
   if (!stock || !oldStock) throw new Error('Month tabs missing')
   const closing = {}
   readItems(oldStock).forEach(it => { closing[it.name.toUpperCase()] = oldStock.getRange(it.row, COL.close).getValue() })
@@ -231,16 +253,62 @@ function syncOpening(req) {
   return { filled, blank }
 }
 
+// ------------------------------------------------------------------ new year workbook
+// "Stock <year>": a copy of last year's workbook (same layout, items, prices, Receipt
+// Log, Bot Matches) with only January left: the newest month tab becomes JANUARY,
+// days and closing cleared, opening = December's closing (blank until it's counted),
+// and the Purchase tab emptied with January's dates. Saved in STOCK COUNT.
+function newYear(req) {
+  const year = Number(req.year)
+  if (!(year > 2026)) throw new Error('Pick a year after 2026')
+  if (sheetIdFor(year)) return { id: sheetIdFor(year), existed: true, url: SpreadsheetApp.openById(sheetIdFor(year)).getUrl() }
+  const fromId = sheetIdFor(year - 1)
+  if (!fromId) throw new Error('No workbook for ' + (year - 1))
+  const copy = DriveApp.getFileById(fromId).makeCopy('Stock ' + year, DriveApp.getFolderById(STOCK_COUNT_FOLDER_ID))
+  const ss = SpreadsheetApp.openById(copy.getId())
+  let tmpl = null
+  for (let m = 12; m >= 1 && !tmpl; m--) {
+    const t = tabsFor(`${year - 1}-${String(m).padStart(2, '0')}`)
+    if (ss.getSheetByName(t.stock) && ss.getSheetByName(t.purchase)) tmpl = t
+  }
+  if (!tmpl) throw new Error('No month tabs to start from')
+  const keep = [tmpl.stock, tmpl.purchase, LOG_TAB, MATCH_TAB]
+  ss.getSheets().forEach(sh => { if (keep.indexOf(sh.getName()) < 0) ss.deleteSheet(sh) })
+  const jan = tabsFor(`${year}-01`)
+  const stock = ss.getSheetByName(tmpl.stock).setName(jan.stock)
+  const purchase = ss.getSheetByName(tmpl.purchase).setName(jan.purchase)
+  const last = totalRow(stock) - 1
+  const rows = last - 2
+  const dec = SpreadsheetApp.openById(fromId).getSheetByName(tabsFor(`${year - 1}-12`).stock)
+  const closeByName = {}
+  if (dec) readItems(dec).forEach(it => { closeByName[it.name.toUpperCase()] = dec.getRange(it.row, COL.close).getValue() })
+  const openCol = stock.getRange(1, COL.open, last, 1)
+  const f = openCol.getFormulas()
+  const out = openCol.getValues().map((r, i) => [f[i][0] || r[0]])
+  readItems(stock).forEach(it => { const v = closeByName[it.name.toUpperCase()]; out[it.row - 1] = [typeof v === 'number' ? v : ''] })
+  openCol.setValues(out)
+  stock.getRange(3, COL.day1, rows, COL.day31 - COL.day1 + 1).clearContent()
+  stock.getRange(3, COL.close, rows, 1).clearContent()
+  const count = PURCHASE_LAST_ROW - PURCHASE_FIRST_ROW + 1
+  purchase.getRange(PURCHASE_FIRST_ROW, 2, count, purchase.getLastColumn() - 1).clearContent()
+  const zone = ss.getSpreadsheetTimeZone()
+  const dates = []
+  for (let i = 0; i < count; i++) dates.push([i < 31 ? Utilities.parseDate(`${year}-01-${String(i + 1).padStart(2, '0')}`, zone, 'yyyy-MM-dd') : ''])
+  purchase.getRange(PURCHASE_FIRST_ROW, 1, count, 1).setValues(dates)
+  PropertiesService.getScriptProperties().setProperty('SHEET_' + year, copy.getId())
+  return { id: copy.getId(), existed: false, url: ss.getUrl(), from: tmpl.stock }
+}
+
 // ------------------------------------------------------------------ month-end count
 // Every item on a month's stock tab, with what it had (opening + bought) and any closing
 // already keyed in. The app's Stock count page lists these for the team to count.
 function countList(req) {
-  const stock = book().getSheetByName(tabsFor(req.ym).stock)
+  const stock = bookFor(req.ym).getSheetByName(tabsFor(req.ym).stock)
   if (!stock) throw new Error(`No ${tabsFor(req.ym).stock} tab yet`)
   const vals = stock.getRange(1, 1, totalRow(stock) - 1, COL.close).getValues()
   const num = v => (typeof v === 'number' && isFinite(v) ? v : 0)
   // Opening left blank (not carried over): last month's closing for the same item.
-  const before = book().getSheetByName(tabsFor(prevYm(req.ym)).stock)
+  const before = bookFor(prevYm(req.ym)).getSheetByName(tabsFor(prevYm(req.ym)).stock)
   const lastClose = {}
   if (before) readItems(before).forEach(it => { lastClose[it.name.toUpperCase()] = before.getRange(it.row, COL.close).getValue() })
   const items = readItems(stock).map(it => {
@@ -259,9 +327,8 @@ function countList(req) {
 // Puts back what a month tab lost: TOTAL PURCHASES quantity (=SUM of the day columns)
 // where it's blank, and Opening from last month's closing where it's blank.
 function repairMonth(req) {
-  const ss = book()
-  const stock = ss.getSheetByName(tabsFor(req.ym).stock)
-  const before = ss.getSheetByName(tabsFor(prevYm(req.ym)).stock)
+  const stock = bookFor(req.ym).getSheetByName(tabsFor(req.ym).stock)
+  const before = bookFor(prevYm(req.ym)).getSheetByName(tabsFor(prevYm(req.ym)).stock)
   if (!stock) throw new Error(`No ${tabsFor(req.ym).stock} tab`)
   const last = totalRow(stock) - 1
   const items = readItems(stock)
@@ -286,8 +353,7 @@ function repairMonth(req) {
 // opening when its tab already exists. Each count names its row and item; a row whose
 // name changed is found by name instead. Formulas elsewhere in the column are kept.
 function writeClosing(req) {
-  const ss = book()
-  const stock = ss.getSheetByName(tabsFor(req.ym).stock)
+  const stock = bookFor(req.ym).getSheetByName(tabsFor(req.ym).stock)
   if (!stock) throw new Error(`No ${tabsFor(req.ym).stock} tab`)
   const place = (sheet, col) => {
     const items = readItems(sheet)
@@ -308,7 +374,9 @@ function writeClosing(req) {
   }
   const closing = place(stock, COL.close)
   const [y, m] = req.ym.split('-').map(Number)
-  const next = ss.getSheetByName(tabsFor(m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`).stock)
+  const nextYm = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+  // Next month may be in next year's workbook (December into January).
+  const next = hasBook(nextYm) ? bookFor(nextYm).getSheetByName(tabsFor(nextYm).stock) : null
   const opening = next ? place(next, COL.open) : null
   return { tab: stock.getName(), written: closing.written, missing: closing.missing, carried: opening ? opening.written : 0 }
 }
@@ -479,7 +547,7 @@ function writeReceipt(req) {
   if (!logOnly) {
     ensureMonth({ ym })
     const t = tabsFor(ym)
-    const ss = book()
+    const ss = bookFor(ym)
     const stock = ss.getSheetByName(t.stock)
     const purchase = ss.getSheetByName(t.purchase)
 
@@ -519,6 +587,18 @@ function writeReceipt(req) {
 // Undo a recorded bill (the app's Undo button): take its quantities back off the stock
 // tab, its total off the Purchase tab, and delete its Receipt Log rows.
 function removeReceipt(req) {
+  // The bill's log rows are in this year's workbook, or last year's for a late undo.
+  const thisYear = Number(todayYm().slice(0, 4))
+  for (const y of [thisYear, thisYear - 1]) {
+    if (!sheetIdFor(y)) continue
+    ACTIVE_YM = y + '-01'
+    const r = removeReceiptIn(req)
+    if (r.removed) return r
+  }
+  return { removed: 0 }
+}
+
+function removeReceiptIn(req) {
   const logSheet = tab(LOG_TAB, LOG_HEADERS)
   const n = logSheet.getLastRow() - 1
   if (n < 1 || !req.key) return { removed: 0 }
@@ -531,7 +611,7 @@ function removeReceipt(req) {
   const ym = date.slice(0, 7)
   const day = Number(date.slice(8, 10))
   const t = tabsFor(ym)
-  const ss = book()
+  const ss = bookFor(ym)
   const stock = ss.getSheetByName(t.stock)
   const purchase = ss.getSheetByName(t.purchase)
   if (stock && purchase) {
@@ -558,7 +638,7 @@ function removeReceipt(req) {
 
 function setPrice(req) {
   const t = tabsFor(req.ym)
-  const stock = book().getSheetByName(t.stock)
+  const stock = bookFor(req.ym).getSheetByName(t.stock)
   if (!stock) throw new Error(`No tab ${t.stock}`)
   const it = readItems(stock).find(x => same(x.name, req.item))
   if (!it) throw new Error(`Item not in ${t.stock}: ${req.item}`)

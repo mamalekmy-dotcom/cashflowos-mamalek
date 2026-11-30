@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation'
 import { breakAllowance, hoursText, stateOf } from '@/lib/clock'
 import { crewContext, monthPunches, shiftText, weekRoster } from '@/lib/crew'
 import { rm, todayISO } from '@/lib/records'
+import { accessLevel } from '@/lib/access'
+import { openCountMonth } from '@/lib/stock-count'
 import type { Dict } from '@/lib/i18n'
 import { glance, type Glance } from '@/lib/manager'
 import { supabase } from '@/lib/supabase'
@@ -26,6 +28,8 @@ export default async function Home() {
   const now = stateOf(recent ?? [])
   const shiftPunches = now.shiftStart ? (recent ?? []).filter(p => p.punched_at >= now.shiftStart!) : []
   const manager = user.role === 'manager'
+  // Count day (last day of the month, into the first week): a Stock count tile for crew who have it.
+  const countOpen = Boolean(openCountMonth(today)) && accessLevel(user, '/count') === 'edit'
   const g = manager ? await glance(today) : null
 
   return (
@@ -76,6 +80,7 @@ export default async function Home() {
             <Link href="/count" className="crew-tile"><span aria-hidden="true">🧮</span>{t['mgr.count']}</Link>
           </>
         ) : null}
+        {!manager && countOpen ? <Link href="/count" className="crew-tile"><span aria-hidden="true">🧮</span>{t['mgr.count']}</Link> : null}
         <Link href="/scan" className="crew-tile"><span aria-hidden="true">📷</span>{t['home.scanBill']}</Link>
         <Link href="/docs" className="crew-tile"><span aria-hidden="true">📁</span>{t['home.docs']}</Link>
       </div>

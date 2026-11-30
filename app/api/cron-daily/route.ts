@@ -5,7 +5,7 @@ import { autoRecorded } from '@/lib/stock-pipeline'
 import { getRecords, getFunnel, isCashReceived, latestMonthSales, rm, todayISO, type Rec } from '@/lib/records'
 import { propose, proposeAndNotify, runAutopilot } from '@/lib/actions'
 import { SCHEDULED, type ProposalDraft } from '@/agents/registry'
-import { ensureMonth, stockConfigured } from '@/lib/stock-sheet'
+import { ensureMonth, stockConfigured, syncOpening } from '@/lib/stock-sheet'
 import { posConfigured } from '@/lib/geniuspos'
 import { syncPosDays } from '@/lib/pos-sync'
 import { syncStockSheet } from '@/lib/stock-import'
@@ -115,6 +115,15 @@ export async function GET(req: Request) {
       console.error('[CFO] new month tabs failed:', e)
       if (owner) await sendMessage(owner, `⚠️ I couldn't create this month's stock tabs: ${e?.message || e}`)
     }
+  }
+
+  // Every morning until this month's count is approved: last month's closing into this
+  // month's opening. Owners may key last month's closing into the sheet late (November
+  // 2026 was keyed by hand), so the opening follows whatever is there.
+  if (stockConfigured()) {
+    const ym = today.slice(0, 7)
+    const { data: closed } = await supabase.from('stock_closed').select('month').eq('month', ym).maybeSingle()
+    if (!closed) await syncOpening(ym).catch(e => console.error('[CFO] carry opening failed:', e))
   }
 
   // Send the brief.

@@ -115,20 +115,27 @@ export async function syncStockSheet(): Promise<{ saved: string[]; skipped: stri
   const url = process.env.STOCK_SCRIPT_URL?.trim()
   const secret = process.env.STOCK_SCRIPT_SECRET?.trim()
   if (!url || !secret) throw new Error('STOCK_SCRIPT_URL is not set')
-  const res = await fetch(url, { method: 'POST', body: JSON.stringify({ secret, action: 'stockFile' }), redirect: 'follow' })
-  const body = await res.json() as { ok: boolean; error?: string; data?: string }
-  if (!body.ok || !body.data) throw new Error(`Reading Stock 2026 failed: ${body.error ?? res.status}`)
-
-  const book = new ExcelJS.Workbook()
-  await book.xlsx.load(Buffer.from(body.data, 'base64') as unknown as ArrayBuffer)
+  const post = async (body: Record<string, unknown>) => {
+    const res = await fetch(url, { method: 'POST', body: JSON.stringify({ ...body, secret }), redirect: 'follow' })
+    return await res.json() as { ok: boolean; error?: string; data?: string; years?: number[] }
+  }
+  // One workbook a year (Stock 2026, Stock 2027, ...): read each and merge their months.
+  const list = await post({ action: 'stockYears' })
+  const years = list.ok && list.years?.length ? list.years : [2026]
   const months = new Map<string, { purchases?: ReturnType<typeof readPurchases>; stock?: ReturnType<typeof readStock> }>()
-  for (const sheet of book.worksheets) {
-    const month = monthOf(sheet.name)
-    if (!month) continue
-    const entry = months.get(month) ?? {}
-    if (/purchase/i.test(sheet.name)) entry.purchases = readPurchases(sheet, month)
-    else entry.stock = readStock(sheet, month)
-    months.set(month, entry)
+  for (const year of years) {
+    const body = await post({ action: 'stockFile', year })
+    if (!body.ok || !body.data) throw new Error(`Reading Stock ${year} failed: ${body.error ?? 'no data'}`)
+    const book = new ExcelJS.Workbook()
+    await book.xlsx.load(Buffer.from(body.data, 'base64') as unknown as ArrayBuffer)
+    for (const sheet of book.worksheets) {
+      const month = monthOf(sheet.name)
+      if (!month) continue
+      const entry = months.get(month) ?? {}
+      if (/purchase/i.test(sheet.name)) entry.purchases = readPurchases(sheet, month)
+      else entry.stock = readStock(sheet, month)
+      months.set(month, entry)
+    }
   }
 
   const saved: string[] = []

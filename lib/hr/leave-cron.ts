@@ -30,7 +30,7 @@ export async function weeklyLeave(today: string): Promise<number> {
     })
     lines.push(`<b>${dept}</b>: ${items.length ? items.join(', ') : 'nobody off'}`)
   }
-  const text = `🌴 <b>Leave this week</b> (${day(today)} – ${day(end)})\n${lines.join('\n')}\n\nApply in the app: Me → My leave. Only 1 person per department per day.`
+  const text = `🌴 <b>Leave this week</b> (${day(today)} – ${day(end)})\n${lines.join('\n')}\n\nApply in the app: Me → My leave, at least 7 days ahead. Only 1 person per department per day.`
   const sends = await Promise.allSettled(teamChats().map(id => sendMessage(id, text)))
   return sends.filter(s => s.status === 'fulfilled').length
 }

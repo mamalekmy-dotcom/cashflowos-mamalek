@@ -3,6 +3,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import type { Dict } from '@/lib/i18n'
 import { applyLeave } from '../../hr/actions'
+import { NOTICE_DAYS } from '@/lib/hr/rules'
 
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
@@ -16,7 +17,7 @@ export default function LeaveApplyForm({ t, today, teamOff, left }: { t: Dict; t
   const [msg, setMsg] = useState<{ ok: boolean; message: string } | null>(null)
   const [pending, start] = useTransition()
   const router = useRouter()
-  const startDay = addDays(today, 1)
+  const startDay = addDays(today, NOTICE_DAYS)
   const lead = (new Date(`${startDay}T00:00:00Z`).getUTCDay() + 6) % 7
   const days = Array.from({ length: 63 }, (_, i) => addDays(startDay, i))
   const tap = (d: string) => {
@@ -36,7 +37,7 @@ export default function LeaveApplyForm({ t, today, teamOff, left }: { t: Dict; t
       })
     }}>
       <p className="rowlabel">{t['leave.apply']}</p>
-      <p className="cap" style={{ marginTop: 0 }}>{t['leave.calNote']}</p>
+      <p className="cap" style={{ marginTop: 0 }}><strong>{t['leave.notice']}</strong> {t['leave.calNote']}</p>
       <div className="lc-grid">
         {WEEK.map(w => <div key={w} className="lc-head">{w}</div>)}
         {Array.from({ length: lead }, (_, i) => <div key={`x${i}`} />)}

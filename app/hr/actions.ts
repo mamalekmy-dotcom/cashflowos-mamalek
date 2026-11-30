@@ -9,7 +9,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { todayISO } from '@/lib/records'
 import { supabase } from '@/lib/supabase'
 import { audit, countRules, mayDecideLeave, requireHRContext, type HRContext } from '@/lib/hr/guard'
-import { POSITIONS, balances, isHR, leaveDays, nextStaffNo, requestProblem, type Capability, type Part } from '@/lib/hr/rules'
+import { NOTICE_DAYS, POSITIONS, balances, isHR, leaveDays, nextStaffNo, requestProblem, type Capability, type Part } from '@/lib/hr/rules'
 
 // Every action re-checks who is asking. A page being reachable proves nothing.
 
@@ -45,6 +45,10 @@ export async function applyLeave(input: {
   const today = forSelf ? todayISO() : '0000-01-01'
   const problem = requestProblem({ ...input, allowHalfDay: type.allow_half_day }, today)
   if (problem) return fail(problem)
+  if (forSelf && !isHR(ctx.viewer)) {
+    const earliest = new Date(Date.parse(`${today}T00:00:00Z`) + NOTICE_DAYS * 86_400_000).toISOString().slice(0, 10)
+    if (input.start < earliest) return fail(`Leave must be applied at least ${NOTICE_DAYS} days ahead. The earliest first day is ${earliest}.`)
+  }
 
   const rules = await countRules()
   const { data: hols } = await supabase.from('hr_holidays').select('day').gte('day', input.start).lte('day', input.end)

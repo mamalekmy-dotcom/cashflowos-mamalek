@@ -30,7 +30,7 @@ export default async function MyLeave() {
   }
   const [balances, ahead, mine] = await Promise.all([
     teamBalances(year, today),
-    requestsBetween(addDays(today, 1), addDays(today, 64)),
+    requestsBetween(addDays(today, 7), addDays(today, 70)),
     requestsBetween(`${year}-01-01`, `${year + 1}-12-31`),
   ])
   const b = balances.find(x => x.person.id === me.id)

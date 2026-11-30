@@ -11,6 +11,10 @@ export type PendingRow = { leave_type: string; start_date: string; days: number 
 export type CountRules = { skipWeekdays: number[]; skipHolidays: boolean }
 export const DEFAULT_COUNT_RULES: CountRules = { skipWeekdays: [], skipHolidays: false }
 
+// Notice rule (Eric, 1 Dec 2026): the team applies for leave at least this many days ahead.
+// Owners/HR recording leave for someone else are not held to it.
+export const NOTICE_DAYS = 7
+
 // The position choices. Picking one fills in the department.
 export const POSITIONS = [
   { label: 'Outlet Manager', department: 'Management' },

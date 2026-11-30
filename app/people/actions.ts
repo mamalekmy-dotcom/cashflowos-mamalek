@@ -40,9 +40,10 @@ export async function sendInvite(personId: number, level: string): Promise<Resul
   if (!p) return fail('Person not found.')
   if (p.user_id) return fail('They already have a login. Use Login & access.')
   try {
+    const { count } = await supabase.from('invites').select('id', { count: 'exact', head: true }).eq('person_id', personId).is('used_at', null)
     const token = await newInvite(personId, level, owner.id)
     revalidatePath('/people')
-    return { ok: true, message: 'New link made. The old one no longer works.', link: inviteUrl(token) }
+    return { ok: true, message: count ? 'New link made. The old one no longer works.' : 'Link made. Send it to them.', link: inviteUrl(token) }
   } catch (e) {
     return fail(e instanceof Error ? e.message : 'Could not make the link.')
   }

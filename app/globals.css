@@ -703,3 +703,9 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .crew-tile span.hm-ico { font-size: inherit; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-faint); vertical-align: 1px; }
 .dot.ok { background: var(--sage); } .dot.wait { background: var(--honey); } .dot.bad { background: var(--rust); }
+
+/* Loading spinner shown on a tapped link (PendingIcon.tsx) */
+.spin { display: inline-block; box-sizing: border-box; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; opacity: .85; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.hm-skel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; color: var(--ink-soft); font-size: 13.5px; }
+.hm-head .spin { color: #FFE7DB; }

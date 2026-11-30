@@ -1,3 +1,4 @@
+import PendingIcon from '../_components/PendingIcon'
 import Link from 'next/link'
 import { GRANTABLE_TABS, showsTab } from '@/lib/access'
 import { crewContext } from '@/lib/crew'
@@ -21,7 +22,7 @@ export default async function Hub() {
       <div className="crew-tiles hub-grid">
         {tabs.map(tab => (
           <Link key={tab.href} href={tab.href} className="crew-tile">
-            <span className="hm-ico"><TabIcon href={tab.href === '/clock' ? '/' : tab.href} size={20} /></span>{tab.label}
+            <span className="hm-ico"><PendingIcon><TabIcon href={tab.href === '/clock' ? '/' : tab.href} size={20} /></PendingIcon></span>{tab.label}
           </Link>
         ))}
       </div>

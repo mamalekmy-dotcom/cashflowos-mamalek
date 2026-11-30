@@ -1,3 +1,4 @@
+import PendingIcon from '../_components/PendingIcon'
 import Link from 'next/link'
 import { TabIcon } from '../_components/icons'
 
@@ -28,13 +29,13 @@ export default async function Me() {
   const row = (href: string, ico: string, title: string, sub: string, soon = false) => (
     soon ? (
       <div key={href} className="sb-card team-row crew-off" aria-disabled="true">
-        <span className="sb-ico hm-ico" aria-hidden="true"><TabIcon href={ICO[href] ?? href} size={19} /></span>
+        <span className="sb-ico hm-ico" aria-hidden="true"><PendingIcon><TabIcon href={ICO[href] ?? href} size={19} /></PendingIcon></span>
         <span style={{ flex: 1 }}><span className="doc-title" style={{ display: 'block' }}>{title}</span><span className="cap">{sub}</span></span>
         <span className="bn-soon">{t['nav.soon']}</span>
       </div>
     ) : (
       <Link key={href} href={href} className="sb-card team-row">
-        <span className="sb-ico hm-ico" aria-hidden="true"><TabIcon href={ICO[href] ?? href} size={19} /></span>
+        <span className="sb-ico hm-ico" aria-hidden="true"><PendingIcon><TabIcon href={ICO[href] ?? href} size={19} /></PendingIcon></span>
         <span style={{ flex: 1 }}><span className="doc-title" style={{ display: 'block' }}>{title}</span>{sub ? <span className="cap">{sub}</span> : null}</span>
         <span aria-hidden="true">›</span>
       </Link>

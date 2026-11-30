@@ -1,3 +1,4 @@
+import PendingIcon from '../_components/PendingIcon'
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import { costsUpTo } from '@/lib/dashboard'
@@ -49,7 +50,7 @@ export default async function Reports() {
       </div>
       {rows.map(r => (
         <Link key={r.href} href={r.href} className="hm-row">
-          <span className="hm-ico"><TabIcon href={r.href} size={19} /></span>
+          <span className="hm-ico"><PendingIcon><TabIcon href={r.href} size={19} /></PendingIcon></span>
           <span className="hm-text">{r.title}<small>{r.sub}</small></span>
           <ChevronRight size={18} strokeWidth={1.6} aria-hidden="true" />
         </Link>

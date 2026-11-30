@@ -1,3 +1,4 @@
+import PendingIcon from '../_components/PendingIcon'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { breakAllowance, hoursText, stateOf } from '@/lib/clock'
@@ -54,7 +55,7 @@ export default async function Home() {
       </section>
 
       <Link href="/me/attendance" className="hm-row">
-        <span className="hm-ico"><History size={19} strokeWidth={1.6} aria-hidden="true" /></span>
+        <span className="hm-ico"><PendingIcon><History size={19} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>
         <span className="hm-text">{t['home.punchReport']}<small>{t['home.hours']}: {hoursText(report.minutes)} · {t['home.days']}: {report.days.length}</small></span>
         <ChevronRight size={18} strokeWidth={1.6} aria-hidden="true" />
       </Link>
@@ -62,7 +63,7 @@ export default async function Home() {
       {g ? <ManagerGlance g={g} t={t} /> : null}
       {manager ? (
         <Link href="/team" className="hm-row">
-          <span className="hm-ico"><Users size={19} strokeWidth={1.6} aria-hidden="true" /></span>
+          <span className="hm-ico"><PendingIcon><Users size={19} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>
           <span className="hm-text">{t['mgr.talent']}<small>{t['mgr.talentSub']}</small></span>
           <ChevronRight size={18} strokeWidth={1.6} aria-hidden="true" />
         </Link>
@@ -72,17 +73,17 @@ export default async function Home() {
       <div className="crew-tiles">
         {manager ? (
           <>
-            <Link href="/" className="crew-tile"><span className="hm-ico"><BarChart3 size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.reports']}</Link>
-            <Link href="/suppliers" className="crew-tile"><span className="hm-ico"><Truck size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.suppliers']}</Link>
-            <Link href="/approvals" className="crew-tile"><span className="hm-ico"><FileText size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.bills']}</Link>
-            <Link href="/team" className="crew-tile"><span className="hm-ico"><CalendarDays size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.roster']}</Link>
-            <Link href="/stock" className="crew-tile"><span className="hm-ico"><Boxes size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.stock']}</Link>
-            <Link href="/count" className="crew-tile"><span className="hm-ico"><ClipboardList size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.count']}</Link>
+            <Link href="/" className="crew-tile"><span className="hm-ico"><PendingIcon><BarChart3 size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.reports']}</Link>
+            <Link href="/suppliers" className="crew-tile"><span className="hm-ico"><PendingIcon><Truck size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.suppliers']}</Link>
+            <Link href="/approvals" className="crew-tile"><span className="hm-ico"><PendingIcon><FileText size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.bills']}</Link>
+            <Link href="/team" className="crew-tile"><span className="hm-ico"><PendingIcon><CalendarDays size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.roster']}</Link>
+            <Link href="/stock" className="crew-tile"><span className="hm-ico"><PendingIcon><Boxes size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.stock']}</Link>
+            <Link href="/count" className="crew-tile"><span className="hm-ico"><PendingIcon><ClipboardList size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.count']}</Link>
           </>
         ) : null}
-        {!manager && countOpen ? <Link href="/count" className="crew-tile"><span className="hm-ico"><ClipboardList size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['mgr.count']}</Link> : null}
-        <Link href="/scan" className="crew-tile"><span className="hm-ico"><ScanLine size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['home.scanBill']}</Link>
-        <Link href="/docs" className="crew-tile"><span className="hm-ico"><FolderOpen size={20} strokeWidth={1.6} aria-hidden="true" /></span>{t['home.docs']}</Link>
+        {!manager && countOpen ? <Link href="/count" className="crew-tile"><span className="hm-ico"><PendingIcon><ClipboardList size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.count']}</Link> : null}
+        <Link href="/scan" className="crew-tile"><span className="hm-ico"><PendingIcon><ScanLine size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['home.scanBill']}</Link>
+        <Link href="/docs" className="crew-tile"><span className="hm-ico"><PendingIcon><FolderOpen size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['home.docs']}</Link>
       </div>
     </div>
   )

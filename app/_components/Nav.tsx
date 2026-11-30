@@ -1,7 +1,8 @@
 'use client'
+import PendingIcon from './PendingIcon'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { isComingSoon, showsTab, type AccessUser } from '@/lib/access'
 import { TabIcon, PlusIcon } from './icons'
 import QuickSheet from './QuickSheet'
@@ -16,6 +17,7 @@ export const TABS = NAV_GROUPS.flatMap(g => g.tabs)
 export default function Nav({ pendingCount, user }: { pendingCount?: number; user: AccessUser }) {
   const path = usePathname()
   const [quick, setQuick] = useState(false)
+  useEffect(() => { setQuick(false) }, [path])
   const groups = NAV_GROUPS
     .map(group => ({ ...group, tabs: group.tabs.filter(t => showsTab(user, t.href)) }))
     .filter(group => group.tabs.length > 0)
@@ -28,7 +30,7 @@ export default function Nav({ pendingCount, user }: { pendingCount?: number; use
             <p className="nav-label">{group.label}</p>
             {group.tabs.map(t => (
               <Link key={t.href} href={t.href} className={active(t.href) ? 'active' : ''}>
-                <span className="nav-item"><TabIcon href={t.href} size={18} /><span>{t.label}</span></span>
+                <span className="nav-item"><PendingIcon size={18}><TabIcon href={t.href} size={18} /></PendingIcon><span>{t.label}</span></span>
                 {isComingSoon(user, t.href) ? <span className="bn-soon">Soon</span> : null}
                 {t.href === '/approvals' && pendingCount ? (
                   <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span>

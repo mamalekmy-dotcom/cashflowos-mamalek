@@ -1,7 +1,8 @@
 'use client'
+import PendingIcon from './PendingIcon'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Dict } from '@/lib/i18n'
 import { CalendarCheck, Home, MessageCircle, Plus, ReceiptText, ScanLine, SquareCheck, TriangleAlert, User, type LucideIcon } from 'lucide-react'
 import QuickSheet from './QuickSheet'
@@ -11,10 +12,11 @@ import QuickSheet from './QuickSheet'
 export default function CrewNav({ t, chatSoon }: { t: Dict; chatSoon: boolean }) {
   const path = usePathname()
   const [open, setOpen] = useState(false)
+  useEffect(() => { setOpen(false) }, [path])
   const on = (href: string) => (href === '/me' ? path.startsWith('/me') : path === href)
   const tab = (href: string, Icon: LucideIcon, label: string, soon = false) => (
     <Link href={href} className={on(href) ? 'active' : ''} onClick={() => setOpen(false)}>
-      <Icon size={21} strokeWidth={1.6} aria-hidden="true" />
+      <PendingIcon size={21}><Icon size={21} strokeWidth={1.6} aria-hidden="true" /></PendingIcon>
       {label}
       {soon ? <span className="bn-soon">{t['nav.soon']}</span> : null}
     </Link>

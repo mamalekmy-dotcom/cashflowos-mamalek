@@ -1,4 +1,5 @@
 'use client'
+import PendingIcon from './PendingIcon'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { TabIcon } from './icons'
@@ -17,8 +18,8 @@ export default function MoreSheet({ tabs, open, onClose }: { tabs: MoreTab[]; op
         <p className="ms-title">All sections</p>
         <div className="ms-grid">
           {tabs.map(t => (
-            <Link key={t.href} href={t.href} className={path === t.href ? 'active' : ''} onClick={onClose}>
-              <span className="ms-ico"><TabIcon href={t.href} size={22} /></span>
+            <Link key={t.href} href={t.href} className={path === t.href ? 'active' : ''} onClick={() => { if (t.href === path) onClose() }}>
+              <span className="ms-ico"><PendingIcon size={22}><TabIcon href={t.href} size={22} /></PendingIcon></span>
               <span>{t.label}</span>
             </Link>
           ))}

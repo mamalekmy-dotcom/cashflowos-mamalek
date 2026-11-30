@@ -3,6 +3,7 @@
 // (lib/scan-filter.ts), and join pages into one PDF. Everything here runs in the browser.
 
 import { flattenAndStretch } from '@/lib/scan-filter'
+import { detectBill } from './edge-detect'
 
 export type Pt = { x: number; y: number }
 export type Page = { blob: Blob; w: number; h: number; preview: string }
@@ -69,6 +70,19 @@ function order(pts: Pt[]): Pt[] {
 // scanner can't load or can't find a clear page edge; staff drag the corners either way.
 export async function findCorners(photo: HTMLCanvasElement): Promise<{ corners: Pt[]; found: boolean }> {
   const W = photo.width, H = photo.height
+  // First the quick in-phone finder (edge-detect.ts): white paper against the table,
+  // menu or hand. No download, under 0.1 s.
+  try {
+    const small = Math.min(1, 900 / Math.max(W, H))
+    const c = document.createElement('canvas')
+    c.width = Math.round(W * small)
+    c.height = Math.round(H * small)
+    const ctx = c.getContext('2d', { willReadFrequently: true })!
+    ctx.drawImage(photo, 0, 0, c.width, c.height)
+    const hit = detectBill(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height)
+    if (hit && hit.confidence >= 0.5) return { corners: order(hit.corners.map(p => ({ x: p.x / small, y: p.y / small }))), found: true }
+  } catch { /* fall through to OpenCV */ }
+  // Then OpenCV's outline finder, for bills that aren't plain white.
   try {
     const { cv } = await loadCv()
     const scale = Math.min(1, 800 / Math.max(W, H))

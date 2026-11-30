@@ -24,6 +24,8 @@ export type AppUser = {
   username?: string | null // the login ID staff picked at sign-up
   can_send_bills?: boolean // off: their bill photos are refused (owners always may)
   must_change_password: boolean
+  photo_path?: string | null // Me → Edit profile
+  lang?: string | null // crew screens language (lib/i18n.ts)
 }
 
 // The cookie holds a random token; only its hash is stored, so a leaked sessions

@@ -14,10 +14,11 @@ export const FOLDERS = [
   { key: 'sales_report', label: 'Sales report', drive: 'Sales Report' },
   { key: 'menu', label: 'Menu', drive: 'Menu' },
   { key: 'quotation', label: 'Quotation / market research', drive: 'Quotation & Market Research' },
+  { key: 'mc', label: 'MC', drive: 'Other' }, // sent from Me → Leave / MC; owners approve on Claims & MC
   { key: 'other', label: 'Other', drive: 'Other' },
 ] as const
 export type FolderKey = (typeof FOLDERS)[number]['key']
-export const UPLOAD_FOLDERS = FOLDERS.filter(f => f.key !== 'supplier')
+export const UPLOAD_FOLDERS = FOLDERS.filter(f => f.key !== 'supplier' && f.key !== 'mc')
 export const folderLabel = (k: string) => FOLDERS.find(f => f.key === k)?.label ?? 'Other'
 
 export type CabinetFile = {

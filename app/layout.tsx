@@ -2,6 +2,9 @@ import './globals.css'
 import type { Metadata, Viewport } from 'next'
 import Nav from './_components/Nav'
 import BottomNav from './_components/BottomNav'
+import CrewNav from './_components/CrewNav'
+import { isComingSoon } from '@/lib/access'
+import { dictFor } from '@/lib/i18n'
 import ConnStatus from './_components/ConnStatus'
 import EyeToggle, { EYE_INIT_SCRIPT } from './_components/EyeToggle'
 import { getPendingCount } from '@/lib/records'
@@ -47,8 +50,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </aside>
           <main className="main"><ConnStatus />{children}</main>
         </div>
-        {/* Phone bottom bar — hidden on desktop. */}
-        <BottomNav user={access} />
+        {/* Phone bottom bar — hidden on desktop. Owners get the full bar; everyone else
+            the crew bar (Home · Chat · + · Tasks · Me) in their own language. */}
+        {user.role === 'owner'
+          ? <BottomNav user={access} />
+          : <CrewNav t={dictFor(user.lang)} chatSoon={isComingSoon(access, '/chat')} />}
       </body>
     </html>
   )

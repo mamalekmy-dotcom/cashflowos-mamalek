@@ -686,3 +686,13 @@ create index if not exists invites_person_idx on invites (person_id);
 alter table invites enable row level security;
 -- Levels (2026-11-30): owner | manager | supervisor | crew. Old roles became crew.
 -- update app_users set role = 'crew' where role in ('staff', 'ops', 'marketing', 'sales');
+
+-- Crew screens (2026-11-30): profile photo + language per login; claims and MCs live in
+-- documents (category claim | mc) with dates, paid time and the leave they became.
+alter table app_users add column if not exists photo_path text;
+alter table app_users add column if not exists lang text not null default 'en';   -- en | ms | zh | my
+alter table documents add column if not exists start_date date;
+alter table documents add column if not exists end_date date;
+alter table documents add column if not exists paid_at timestamptz;
+alter table documents add column if not exists decided_by bigint references app_users(id) on delete set null;
+alter table documents add column if not exists leave_request_id bigint;

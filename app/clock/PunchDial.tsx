@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { punch } from './actions'
+import type { Dict } from '@/lib/i18n'
 
 type Kind = 'in' | 'out' | 'break_out' | 'break_in'
 type State = 'off' | 'on' | 'break'
@@ -52,19 +53,19 @@ function toJpeg(source: CanvasImageSource, width: number, height: number): Promi
 }
 
 // Live camera only, so the photo is taken now. Front camera for the selfie, back for the shop.
-function Camera({ facing, label, photo, onChange }: { facing: 'user' | 'environment'; label: string; photo: Blob | null; onChange: (b: Blob | null) => void }) {
+function Camera({ facing, label, photo, onChange, t }: { facing: 'user' | 'environment'; label: string; photo: Blob | null; onChange: (b: Blob | null) => void; t: Dict }) {
   const video = useRef<HTMLVideoElement>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     if (photo) return
     let stream: MediaStream | null = null
     let stopped = false
-    if (!navigator.mediaDevices?.getUserMedia) { setError('This browser has no camera access. Open the app in Chrome or Safari.'); return }
+    if (!navigator.mediaDevices?.getUserMedia) { setError(t['dial.noCam']); return }
     navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: false })
       .then(live => { if (stopped) return live.getTracks().forEach(t => t.stop()); stream = live; if (video.current) video.current.srcObject = live })
-      .catch(() => setError('Camera is blocked. Tap "Use phone camera", or allow camera for this site and try again.'))
+      .catch(() => setError(t['dial.camBlocked']))
     return () => { stopped = true; stream?.getTracks().forEach(t => t.stop()) }
-  }, [photo, facing])
+  }, [photo, facing, t])
   const frame = { width: '100%', borderRadius: 14, display: 'block', background: '#000', aspectRatio: '3 / 4', objectFit: 'cover' as const }
   return (
     <div className="cam">
@@ -73,13 +74,13 @@ function Camera({ facing, label, photo, onChange }: { facing: 'user' | 'environm
         <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={URL.createObjectURL(photo)} alt={label} style={frame} />
-          <button className="btn ghost" type="button" onClick={() => onChange(null)} style={{ marginTop: 8, width: '100%' }}>Retake</button>
+          <button className="btn ghost" type="button" onClick={() => onChange(null)} style={{ marginTop: 8, width: '100%' }}>{t['dial.retake']}</button>
         </>
       ) : error ? (
         <>
           <p className="login-error">{error}</p>
           <label className="btn" style={{ display: 'block', textAlign: 'center', marginTop: 8 }}>
-            Use phone camera
+            {t['dial.usePhoneCam']}
             <input type="file" accept="image/*" capture={facing} hidden onChange={async e => {
               const f = e.target.files?.[0]
               if (!f) return
@@ -96,7 +97,7 @@ function Camera({ facing, label, photo, onChange }: { facing: 'user' | 'environm
           <button className="btn" type="button" style={{ marginTop: 8, width: '100%' }} onClick={async () => {
             const v = video.current
             if (v?.videoWidth) onChange(await toJpeg(v, v.videoWidth, v.videoHeight))
-          }}>Take photo</button>
+          }}>{t['dial.takePhoto']}</button>
         </>
       )}
     </div>
@@ -115,7 +116,7 @@ function workedMs(punches: P[], nowMs: number): number {
   return total
 }
 
-export default function PunchDial({ state, since, shiftPunches, breakAllowance }: { state: State; since: string | null; shiftPunches: P[]; breakAllowance: number }) {
+export default function PunchDial({ state, since, shiftPunches, breakAllowance, t }: { state: State; since: string | null; shiftPunches: P[]; breakAllowance: number; t: Dict }) {
   const router = useRouter()
   const [now, setNow] = useState(() => Date.now())
   const [holding, setHolding] = useState(false)
@@ -149,7 +150,7 @@ export default function PunchDial({ state, since, shiftPunches, breakAllowance }
       form.append('device', deviceId())
       form.append('deviceLabel', deviceLabel())
       if (needsProof(kind)) {
-        setStatus('Getting your location (up to 20 s)…')
+        setStatus(t['dial.locating'])
         const where = await bestPosition()
         if (where) {
           form.append('lat', String(where.coords.latitude))
@@ -160,7 +161,7 @@ export default function PunchDial({ state, since, shiftPunches, breakAllowance }
         if (shop) form.append('shopPhoto', new File([shop], 'shop.jpg', { type: 'image/jpeg' }))
         form.append('takenAt', String(takenAt))
       }
-      setStatus('Saving…')
+      setStatus(t['common.saving'])
       const r = await punch(form)
       setStatus('')
       setMessage(r.message)
@@ -170,15 +171,15 @@ export default function PunchDial({ state, since, shiftPunches, breakAllowance }
 
   function act(kind: Kind) {
     if (needsProof(kind)) { setSheet(kind); setMessage(''); return }
-    if (kind === 'out' && !confirm('Clock out now?')) return
+    if (kind === 'out' && !confirm(t['dial.confirmOut'])) return
     void send(kind)
   }
 
   const down = () => { setHolding(true); timer.current = setTimeout(() => { setHolding(false); act(main) }, HOLD_MS) }
   const up = () => { setHolding(false); if (timer.current) clearTimeout(timer.current) }
 
-  const title = state === 'off' ? 'Not clocked in' : state === 'break' ? (overBreak ? 'Break is over, come back' : 'On break') : 'On shift'
-  const hint = state === 'off' ? 'Hold the dial to clock in' : state === 'break' ? 'Hold the dial to end your break' : 'Hold the dial to clock out'
+  const title = state === 'off' ? t['dial.notIn'] : state === 'break' ? (overBreak ? t['dial.breakOver'] : t['dial.onBreak']) : t['dial.onShift']
+  const hint = state === 'off' ? t['dial.holdIn'] : state === 'break' ? t['dial.holdBreak'] : t['dial.holdOut']
 
   return (
     <div className={`dial-card ${state}`}>
@@ -187,31 +188,31 @@ export default function PunchDial({ state, since, shiftPunches, breakAllowance }
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') act(main) }} aria-label={hint}>
         <svg viewBox="0 0 200 200" className="dial-ring" aria-hidden="true"><circle cx="100" cy="100" r="92" /></svg>
         <span className="dial-time">{clock}</span>
-        <span className="dial-sub">{state === 'break' ? `break${breakAllowance ? ` of ${breakAllowance} min` : ''}` : state === 'on' ? 'worked today' : 'Malaysia time'}</span>
+        <span className="dial-sub">{state === 'break' ? `${t['dial.break']}${breakAllowance ? ` ${breakAllowance} ${t['dial.min']}` : ''}` : state === 'on' ? t['dial.worked'] : t['dial.myTime']}</span>
       </button>
       <p className={`dial-title${overBreak ? ' warn' : ''}`}>{title}</p>
-      <p className="cap" style={{ margin: 0, textAlign: 'center' }}>{pending ? status || 'Saving…' : hint}</p>
-      {state === 'on' ? <button type="button" className="btn ghost" disabled={pending} style={{ marginTop: 14 }} onClick={() => act('break_out')}>☕ Start break</button> : null}
-      {state === 'break' ? <button type="button" className="btn ghost" disabled={pending} style={{ marginTop: 14 }} onClick={() => act('out')}>Clock out instead</button> : null}
+      <p className="cap" style={{ margin: 0, textAlign: 'center' }}>{pending ? status || t['common.saving'] : hint}</p>
+      {state === 'on' ? <button type="button" className="btn ghost" disabled={pending} style={{ marginTop: 14 }} onClick={() => act('break_out')}>{t['dial.startBreak']}</button> : null}
+      {state === 'break' ? <button type="button" className="btn ghost" disabled={pending} style={{ marginTop: 14 }} onClick={() => act('out')}>{t['dial.outInstead']}</button> : null}
       {message ? <p className="cap dial-msg">{message}</p> : null}
 
       {sheet ? (
         <div className="punch-sheet" role="dialog" aria-label="Photos for clock-in">
           <div className="punch-sheet-body">
-            <p className="card-title">{sheet === 'in' ? 'Clock in' : 'Back from break'}: 2 photos</p>
-            <p className="cap" style={{ marginTop: 0 }}>A selfie, then an outlet photo (anything inside the shop). Your location is checked when you send.</p>
+            <p className="card-title">{sheet === 'in' ? t['dial.clockIn'] : t['dial.backFromBreak']}: {t['dial.twoPhotos']}</p>
+            <p className="cap" style={{ marginTop: 0 }}>{t['dial.photosNote']}</p>
             <div className="cam-steps">
-              <button type="button" className={`cam-step${step === 1 ? ' on' : ''}`} onClick={() => setStep(1)}>{selfie ? '✓ ' : '1. '}Selfie</button>
-              <button type="button" className={`cam-step${step === 2 ? ' on' : ''}`} onClick={() => setStep(2)} disabled={!selfie}>{shop ? '✓ ' : '2. '}Outlet photo</button>
+              <button type="button" className={`cam-step${step === 1 ? ' on' : ''}`} onClick={() => setStep(1)}>{selfie ? '✓ ' : '1. '}{t['dial.selfie']}</button>
+              <button type="button" className={`cam-step${step === 2 ? ' on' : ''}`} onClick={() => setStep(2)} disabled={!selfie}>{shop ? '✓ ' : '2. '}{t['dial.outlet']}</button>
             </div>
             {step === 1
-              ? <Camera key="selfie" facing="user" label="Selfie" photo={selfie} onChange={b => { setSelfie(b); if (b) setStep(2) }} />
-              : <Camera key="outlet" facing="environment" label="Outlet photo" photo={shop} onChange={setShop} />}
+              ? <Camera key="selfie" t={t} facing="user" label={t['dial.selfie']} photo={selfie} onChange={b => { setSelfie(b); if (b) setStep(2) }} />
+              : <Camera key="outlet" t={t} facing="environment" label={t['dial.outlet']} photo={shop} onChange={setShop} />}
             {message ? <p className="login-error">{message}</p> : null}
             <div className="btnrow" style={{ marginTop: 12 }}>
-              <button type="button" className="btn ghost" disabled={pending} onClick={() => { setSheet(null); setSelfie(null); setShop(null); setStep(1) }}>Cancel</button>
+              <button type="button" className="btn ghost" disabled={pending} onClick={() => { setSheet(null); setSelfie(null); setShop(null); setStep(1) }}>{t['common.cancel']}</button>
               <button type="button" className="btn" disabled={pending || !selfie || !shop} style={{ flex: 1 }} onClick={() => send(sheet)}>
-                {pending ? status || 'Saving…' : sheet === 'in' ? 'Clock in' : 'End break'}
+                {pending ? status || t['common.saving'] : sheet === 'in' ? t['dial.clockIn'] : t['dial.endBreak']}
               </button>
             </div>
           </div>

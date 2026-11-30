@@ -2,6 +2,7 @@
 // filters to category==='task', and lists your ops to-dos with overdue ones
 // flagged red. Copy this file's shape (see docs/add-a-tab-prompt.md) for new tabs.
 import { getRecords, todayISO } from '@/lib/records'
+import { getCurrentUser } from '@/lib/auth'
 import Empty from '@/app/_components/Empty'
 import Stat from '@/app/_components/Stat'
 import { DoneButton, NewTask } from './TaskControls'
@@ -12,9 +13,11 @@ export const dynamic = 'force-dynamic'
 // flagged as overdue (red). Sorted soonest-due first; undated tasks sink last.
 export default async function Tasks() {
   const today = todayISO()
-  const all = await getRecords()
+  const [all, user] = await Promise.all([getRecords(), getCurrentUser()])
+  // Owners and managers see the whole board; everyone else only their own to-dos.
+  const mine = (r: (typeof all)[number]) => user?.role === 'owner' || user?.role === 'manager' || r.meta?.owner === user?.name
   const rows = all
-    .filter(r => r.category === 'task' && (r.status || '').toLowerCase() !== 'reversed')
+    .filter(r => r.category === 'task' && (r.status || '').toLowerCase() !== 'reversed' && mine(r))
     .sort((a, b) =>
       String(a.meta?.rank ?? 'A9').localeCompare(String(b.meta?.rank ?? 'A9')) ||
       (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))

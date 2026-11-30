@@ -34,6 +34,7 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
     { href: '/team/history', label: 'Clock history' },
     { href: '/hr', label: 'HR (leave)' },
     { href: '/hr/leave', label: 'Leave approvals' },
+    { href: '/claims', label: 'Claims & MC' },
     { href: '/chat', label: 'Chat' },
   ] },
   { label: 'Purchasing', tabs: [

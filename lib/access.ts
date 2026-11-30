@@ -7,8 +7,8 @@
 export const ROLES = [
   { key: 'owner', label: 'Owner', blurb: 'Everything.' },
   { key: 'manager', label: 'Manager', blurb: 'Runs the shop: suppliers, stock and orders, bill approvals, COGS/FLR/Management reports, Doc Center, Team list.' },
-  { key: 'supervisor', label: 'Supervisor', blurb: 'Crew, plus roster, clock history, stock count and scanning bills.' },
-  { key: 'crew', label: 'Crew', blurb: 'Clock in, their own leave, tasks and chat.' },
+  { key: 'supervisor', label: 'Supervisor', blurb: 'Crew, plus roster, clock history and stock count.' },
+  { key: 'crew', label: 'Crew', blurb: 'Clock in, scan bills, claims & MC, their own tasks, schedule and documents.' },
 ] as const
 export const LEVELS = ROLES.filter(r => r.key !== 'owner')
 export const levelName = (role: string) => ROLES.find(r => r.key === role)?.label ?? 'Crew'
@@ -17,7 +17,7 @@ export type Role = (typeof ROLES)[number]['key']
 export type Level = 'edit' | 'view'
 export type AccessUser = { role: string; extra_tabs: string[] }
 
-const SUPERVISOR: Record<string, Level> = { '/team': 'edit', '/count': 'edit', '/scan': 'edit' }
+const SUPERVISOR: Record<string, Level> = { '/team': 'edit', '/count': 'edit' }
 const ROLE_ACCESS: Record<Exclude<Role, 'owner'>, Record<string, Level>> = {
   crew: {},
   supervisor: SUPERVISOR,
@@ -59,7 +59,9 @@ export const GRANTABLE_TABS = [
 // Pages every logged-in person gets, whatever their level (Crew and up).
 // /hr is open to everyone because lib/hr/guard.ts decides record by record who sees
 // what there (their own leave).
-const EVERYONE = ['/account', '/clock', '/chat', '/tasks', '/hr']
+// /me is their own page (profile, schedule, attendance, claims & MC, report a problem).
+// /scan and /docs: every crew may snap a bill (owners approve) and upload their own documents.
+const EVERYONE = ['/account', '/clock', '/chat', '/tasks', '/hr', '/me', '/scan', '/docs']
 
 // The first part of a path, so /hr/leave follows the rule for /hr.
 const tabOf = (path: string) => '/' + (path.split('/')[1] ?? '')

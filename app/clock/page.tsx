@@ -1,4 +1,5 @@
-import PendingIcon from '../_components/PendingIcon'
+import PendingIcon, { Spinner } from '../_components/PendingIcon'
+import { Suspense } from 'react'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { breakAllowance, hoursText, stateOf } from '@/lib/clock'
@@ -22,17 +23,14 @@ export default async function Home() {
   if (user.role === 'owner') redirect('/overview?tab=attendance')
   const today = todayISO()
 
-  const [{ data: recent }, [todayRow], report] = await Promise.all([
+  // Only what the dial needs is waited for; the rest loads on its own below.
+  const [{ data: recent }, [todayRow]] = await Promise.all([
     supabase.from('punches').select('kind, punched_at').eq('user_id', user.id).gte('punched_at', new Date(Date.now() - 36 * 3_600_000).toISOString()).order('punched_at'),
     weekRoster(user.id, today, 1),
-    monthPunches(user.id, today.slice(0, 7)),
   ])
   const now = stateOf(recent ?? [])
   const shiftPunches = now.shiftStart ? (recent ?? []).filter(p => p.punched_at >= now.shiftStart!) : []
   const manager = user.role === 'manager'
-  // Count day (last day of the month, into the first week): a Stock count tile for crew who have it.
-  const countOpen = accessLevel(user, '/count') === 'edit' && Boolean(await countMonthFor(user.id, today))
-  const g = manager ? await glance(today) : null
 
   return (
     <div className="clock-page">
@@ -54,13 +52,15 @@ export default async function Home() {
         </div>
       </section>
 
-      <Link href="/me/attendance" className="hm-row">
-        <span className="hm-ico"><PendingIcon><History size={19} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>
-        <span className="hm-text">{t['home.punchReport']}<small>{t['home.hours']}: {hoursText(report.minutes)} · {t['home.days']}: {report.days.length}</small></span>
-        <ChevronRight size={18} strokeWidth={1.6} aria-hidden="true" />
-      </Link>
+      <Suspense fallback={<div className="hm-skel"><Spinner size={16} /> {t['home.punchReport']}…</div>}>
+        <PunchReport userId={user.id} month={today.slice(0, 7)} t={t} />
+      </Suspense>
 
-      {g ? <ManagerGlance g={g} t={t} /> : null}
+      {manager ? (
+        <Suspense fallback={<div className="hm-skel"><Spinner size={16} /> {t['mgr.glance']}…</div>}>
+          <GlanceSection today={today} t={t} />
+        </Suspense>
+      ) : null}
       {manager ? (
         <Link href="/team" className="hm-row">
           <span className="hm-ico"><PendingIcon><Users size={19} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>
@@ -81,12 +81,33 @@ export default async function Home() {
             <Link href="/count" className="crew-tile"><span className="hm-ico"><PendingIcon><ClipboardList size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.count']}</Link>
           </>
         ) : null}
-        {!manager && countOpen ? <Link href="/count" className="crew-tile"><span className="hm-ico"><PendingIcon><ClipboardList size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.count']}</Link> : null}
+        {!manager && accessLevel(user, '/count') === 'edit' ? <Suspense fallback={null}><CountTile userId={user.id} today={today} t={t} /></Suspense> : null}
         <Link href="/scan" className="crew-tile"><span className="hm-ico"><PendingIcon><ScanLine size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['home.scanBill']}</Link>
         <Link href="/docs" className="crew-tile"><span className="hm-ico"><PendingIcon><FolderOpen size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['home.docs']}</Link>
       </div>
     </div>
   )
+}
+
+async function PunchReport({ userId, month, t }: { userId: number; month: string; t: Dict }) {
+  const report = await monthPunches(userId, month)
+  return (
+    <Link href="/me/attendance" className="hm-row">
+      <span className="hm-ico"><PendingIcon><History size={19} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>
+      <span className="hm-text">{t['home.punchReport']}<small>{t['home.hours']}: {hoursText(report.minutes)} · {t['home.days']}: {report.days.length}</small></span>
+      <ChevronRight size={18} strokeWidth={1.6} aria-hidden="true" />
+    </Link>
+  )
+}
+
+// Count day (last day of the month, into the first week): a Stock count tile for crew who have it.
+async function CountTile({ userId, today, t }: { userId: number; today: string; t: Dict }) {
+  if (!(await countMonthFor(userId, today))) return null
+  return <Link href="/count" className="crew-tile"><span className="hm-ico"><PendingIcon><ClipboardList size={20} strokeWidth={1.6} aria-hidden="true" /></PendingIcon></span>{t['mgr.count']}</Link>
+}
+
+async function GlanceSection({ today, t }: { today: string; t: Dict }) {
+  return <ManagerGlance g={await glance(today)} t={t} />
 }
 
 // Manager only: who's on / late, sales so far vs last week, bills and OT waiting.

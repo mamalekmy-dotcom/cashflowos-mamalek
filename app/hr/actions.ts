@@ -147,7 +147,7 @@ export async function createStaff(input: {
 }): Promise<Result & { staffNo?: string; tempPassword?: string }> {
   const ctx = await requireHRContext()
   const owner = await getCurrentUser()
-  if (ctx.viewer.appRole !== 'owner' || !owner) return fail('Only an owner can create a staff login.')
+  if (ctx.viewer.appRole !== 'owner' || !owner) return fail('Only an owner can create a login.')
   const name = clean(input.fullName)
   const position = POSITIONS.find(p => p.label === input.position)
   if (!name) return fail('Enter the full name.')
@@ -166,7 +166,7 @@ export async function createStaff(input: {
   const undoAuth = () => supabase.auth.admin.deleteUser(auth.user.id)
 
   const { data: user, error: userError } = await supabase.from('app_users')
-    .insert({ auth_id: auth.user.id, email, name, role: 'staff' }).select('id').single()
+    .insert({ auth_id: auth.user.id, email, name, role: 'crew' }).select('id').single()
   if (userError) {
     await undoAuth()
     return fail(userError.message)

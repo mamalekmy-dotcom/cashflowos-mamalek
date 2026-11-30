@@ -111,7 +111,7 @@ export default async function StockCount({ searchParams }: { searchParams: Promi
 
       <div className="card">
         <div className="card-head"><p className="card-title">Who counts what</p></div>
-        <p className="cap" style={{ marginTop: 0 }}>Everyone ticked for Stock count sees all sections. To split the work, tap names under a section: they then see only the sections you gave them.</p>
+        <p className="cap" style={{ marginTop: 0 }}>Everyone with Stock count sees all sections. To split the work, tap names under a section: they then see only the sections you gave them.</p>
         <SectionCounters sections={data.sections} staff={staff} owners={data.owners} />
       </div>
 

@@ -27,14 +27,14 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
     { href: '/employees', label: 'AI Employees' },
     { href: '/vault', label: 'Vault' },
   ] },
-  { label: 'People', tabs: [
-    { href: '/hr/people', label: 'Staff' },
+  { label: 'Team', tabs: [
+    { href: '/people', label: 'Team' },
+    { href: '/team', label: 'Roster' },
     { href: '/clock', label: 'Clock in' },
     { href: '/team/history', label: 'Clock history' },
+    { href: '/hr', label: 'HR (leave)' },
     { href: '/hr/leave', label: 'Leave approvals' },
-    { href: '/team', label: 'Team Roster' },
     { href: '/chat', label: 'Chat' },
-    { href: '/hr', label: 'HR' },
   ] },
   { label: 'Purchasing', tabs: [
     { href: '/suppliers', label: 'Suppliers' },
@@ -44,7 +44,7 @@ export const NAV_GROUPS: { label: string; tabs: { href: string; label: string }[
     { href: '/docs', label: 'Doc Center' },
   ] },
   { label: 'Account', tabs: [
-    { href: '/admin', label: 'Admin' },
+    { href: '/admin', label: 'Settings' },
     { href: '/account', label: 'My account' },
   ] },
 ]

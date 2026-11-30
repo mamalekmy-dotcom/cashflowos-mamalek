@@ -554,3 +554,14 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .cnt-ok { width: 14px; color: #2E5A40; font-weight: 700; }
 .cnt-qty-ro { font-size: 18px; font-weight: 700; flex: none; }
 .cnt-more summary { cursor: pointer; padding: 10px 0; font-size: 13px; color: var(--ink-soft); border-top: 1px solid var(--line); }
+
+/* Team (/people) */
+.team-row { display: flex; gap: 12px; align-items: center; padding: 12px 14px; text-decoration: none; color: inherit; }
+.team-row .pill { flex: none; }
+.lvl-pick { display: grid; gap: 8px; }
+.lvl { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; background: var(--card); }
+.lvl.on { border-color: var(--clay); background: var(--clay-tint); }
+.lvl input { margin-top: 4px; }
+.inv-box { border: 1px dashed var(--line-2); border-radius: 12px; padding: 10px 12px; }
+.sb-tabs a { text-align: center; padding: 10px; border-radius: 10px; font-weight: 600; color: var(--ink); text-decoration: none; }
+.sb-tabs a.on { background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.08); }

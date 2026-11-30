@@ -336,7 +336,7 @@ async function LeavesTab({ today }: { today: string }) {
             <tbody>
               {b.rows.map(r => (
                 <tr key={r.id}>
-                  <td data-label="Name"><Link href={`/hr/people/${r.id}`}><strong>{r.name}</strong></Link>{r.onLeaveToday ? <span className="tag-soft"> on leave</span> : null}</td>
+                  <td data-label="Name"><Link href={`/people/${r.id}`}><strong>{r.name}</strong></Link>{r.onLeaveToday ? <span className="tag-soft"> on leave</span> : null}</td>
                   <td data-label="Role">{r.position ?? ''}</td>
                   <td data-label="Annual left">{pill(r.annualLeft)}</td>
                   <td data-label="Next leave">{r.nextLeave ? shortDate(r.nextLeave) : '–'}</td>
@@ -344,7 +344,7 @@ async function LeavesTab({ today }: { today: string }) {
               ))}
             </tbody>
           </table>
-        ) : <p className="cap">No staff profiles yet.</p>}
+        ) : <p className="cap">No team profiles yet.</p>}
       </section>
     </>
   )
@@ -371,7 +371,7 @@ async function AttendanceTab({ day, today }: { day: string; today: string }) {
             <tbody>
               {board.devices.map(d => (
                 <tr key={d.id}>
-                  <td data-label="Staff"><strong>{d.name}</strong> <span className="cap">· {d.label}</span></td>
+                  <td data-label="Name"><strong>{d.name}</strong> <span className="cap">· {d.label}</span></td>
                   <td data-label=""><DeviceButtons id={d.id} /></td>
                 </tr>
               ))}

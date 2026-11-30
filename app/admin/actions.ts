@@ -75,7 +75,7 @@ export async function createUser(input: {
     await supabase.auth.admin.deleteUser(data.user.id)
     return saveError(insertError.message)
   }
-  revalidatePath('/admin')
+  revalidatePath('/people', 'layout')
   return { ok: true, message: `${name} is set up.`, tempPassword: password }
 }
 
@@ -98,7 +98,7 @@ export async function updateUser(
     })
     .eq('id', id)
   if (error) return saveError(error.message)
-  revalidatePath('/admin')
+  revalidatePath('/people', 'layout')
   return { ok: true, message: 'Saved.' }
 }
 
@@ -110,7 +110,7 @@ export async function setActive(id: number, active: boolean): Promise<Result> {
   const { error } = await supabase.from('app_users').update({ active }).eq('id', id)
   if (error) return fail(error.message)
   if (!active) await endAllSessions(id)
-  revalidatePath('/admin')
+  revalidatePath('/people', 'layout')
   return { ok: true, message: active ? 'Enabled.' : 'Disabled. They were logged out.' }
 }
 

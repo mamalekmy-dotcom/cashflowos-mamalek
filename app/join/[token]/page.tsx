@@ -1,26 +1,27 @@
-import { POSITIONS } from '@/lib/hr/rules'
-import { signupOpen } from '@/lib/signup'
+import { levelName } from '@/lib/access'
+import { inviteByToken } from '@/lib/invites'
 import JoinForm from './JoinForm'
 
 export const dynamic = 'force-dynamic'
 
-// The staff sign-up page. Open without a login (proxy.ts), but only with the current
-// link from the owners.
+// A personal invite link (lib/invites.ts). Open without a login (proxy.ts), but only
+// with a link an owner made for this one person.
 export default async function Join({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
-  const open = await signupOpen(token)
+  const invite = await inviteByToken(token)
   return (
     <div className="login-wrap">
       <div className="login-card" style={{ maxWidth: 420 }}>
         <div className="brand" style={{ marginBottom: 8 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="logo" src="/icons/logo.png" alt="" /> Mama Lek
         </div>
-        {open ? (
-          <JoinForm token={token} positions={POSITIONS.map(p => p.label)} />
+        {invite ? (
+          <JoinForm token={token} name={invite.name} phone={invite.phone} role={`${levelName(invite.level)}${invite.title ? ` · ${invite.title}` : ''}`} />
         ) : (
           <>
-            <h1 className="ph" style={{ fontSize: 18 }}>Sign-up link expired</h1>
-            <p className="cap">Ask your manager for the new sign-up link.</p>
+            <h1 className="ph" style={{ fontSize: 18 }}>This link doesn&apos;t work any more</h1>
+            <p className="cap">It was used already, or a newer link was sent. Ask your manager for your invite link.</p>
           </>
         )}
       </div>

@@ -1,7 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { requireOwner } from '@/lib/auth'
+import { requireOwner, requireTab } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 
 type Result = { ok: boolean; message: string }
@@ -9,7 +9,7 @@ const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)
 const isTime = (t: string) => /^\d{2}:\d{2}$/.test(t)
 
 export async function setShift(userId: number, day: string, code: string): Promise<Result> {
-  await requireOwner()
+  await requireTab('/team') // supervisors and managers keep the roster too
   if (!isDate(day)) return { ok: false, message: 'Pick a day.' }
   const { error } = code
     ? await supabase.from('roster').upsert({ user_id: userId, work_date: day, shift_code: code })

@@ -56,7 +56,7 @@ export async function attentionItems(today: string, food: MonthFood[]): Promise<
     }
     const zero = board.rows.filter(r => r.annualLeft !== null && r.annualLeft <= 0).map(r => r.name)
     if (zero.length) {
-      out.push({ icon: '🧑‍🍳', group: 'People', href: '/?tab=leaves', text: `**${plural(zero.length, 'staff')} have 0 annual leave left**: ${zero.slice(0, 5).join(', ')}${zero.length > 5 ? '…' : ''}.` })
+      out.push({ icon: '🧑‍🍳', group: 'People', href: '/?tab=leaves', text: `**${`${zero.length} ${zero.length === 1 ? 'person' : 'people'}`} have 0 annual leave left**: ${zero.slice(0, 5).join(', ')}${zero.length > 5 ? '…' : ''}.` })
     }
   }
   await safe(async () => {
@@ -66,12 +66,12 @@ export async function attentionItems(today: string, food: MonthFood[]): Promise<
     const last = new Map<number, { kind: string; name: string }>()
     for (const p of data ?? []) last.set(p.user_id, { kind: p.kind, name: (p.app_users as any)?.name ?? `#${p.user_id}` })
     const open = [...last.values()].filter(v => v.kind !== 'out').map(v => v.name)
-    if (open.length) out.push({ icon: '⏰', group: 'People', href: '/team/history', text: `**${plural(open.length, 'staff')} didn't clock out** yesterday: ${open.join(', ')}.` })
+    if (open.length) out.push({ icon: '⏰', group: 'People', href: '/team/history', text: `**${`${open.length} ${open.length === 1 ? 'person' : 'people'}`} didn't clock out** yesterday: ${open.join(', ')}.` })
   })
   await safe(async () => {
     const { data } = await supabase.from('hr_people').select('full_name').is('staff_no', null).not('user_id', 'is', null).neq('employment_status', 'left')
     const names = (data ?? []).map(p => p.full_name)
-    if (names.length) out.push({ icon: '🆕', group: 'People', href: '/hr/people', text: `**${plural(names.length, 'new sign-up')}** need an HR number: ${names.slice(0, 4).join(', ')}.` })
+    if (names.length) out.push({ icon: '🆕', group: 'People', href: '/people', text: `**${plural(names.length, 'new sign-up')}** need an HR number: ${names.slice(0, 4).join(', ')}.` })
   })
 
   // ---- Admin

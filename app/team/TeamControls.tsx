@@ -67,7 +67,7 @@ export function ShiftForm() {
           <input className="login-input" inputMode="numeric" value={brk} onChange={e => setBrk(e.target.value.replace(/\D/g, ''))} />
         </label>
       )}
-      <p className="cap" style={{ margin: '8px 0 0' }}>Staff clock out for the break and back in with photos. Back more than 10 minutes late, you get a Telegram notice.</p>
+      <p className="cap" style={{ margin: '8px 0 0' }}>The team clocks out for the break and back in with photos. Back more than 10 minutes late, you get a Telegram notice.</p>
       {message ? <p className="cap" style={{ margin: '10px 0 0' }}>{message}</p> : null}
       <button className="btn" type="submit" disabled={pending || !code} style={{ marginTop: 12 }}>Save shift</button>
     </form>

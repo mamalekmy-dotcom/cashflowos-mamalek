@@ -3,29 +3,29 @@
 // out stays owners only: proxy.ts denies anything this file doesn't allow.
 // No server imports here, so the nav and the admin panel can use it in the browser.
 
+// Levels, like Escor: Crew, Supervisor, Manager. Owners get everything.
 export const ROLES = [
-  { key: 'owner', label: 'Owner' },
-  { key: 'marketing', label: 'Marketing' },
-  { key: 'sales', label: 'Sales' },
-  { key: 'ops', label: 'Ops/Stock' },
-  { key: 'staff', label: 'Staff' },
+  { key: 'owner', label: 'Owner', blurb: 'Everything.' },
+  { key: 'manager', label: 'Manager', blurb: 'Runs the shop: suppliers, stock and orders, bill approvals, COGS/FLR/Management reports, Doc Center, Team list.' },
+  { key: 'supervisor', label: 'Supervisor', blurb: 'Crew, plus roster, clock history, stock count and scanning bills.' },
+  { key: 'crew', label: 'Crew', blurb: 'Clock in, their own leave, tasks and chat.' },
 ] as const
+export const LEVELS = ROLES.filter(r => r.key !== 'owner')
+export const levelName = (role: string) => ROLES.find(r => r.key === role)?.label ?? 'Crew'
 
 export type Role = (typeof ROLES)[number]['key']
 export type Level = 'edit' | 'view'
 export type AccessUser = { role: string; extra_tabs: string[] }
 
+const SUPERVISOR: Record<string, Level> = { '/team': 'edit', '/count': 'edit', '/scan': 'edit' }
 const ROLE_ACCESS: Record<Exclude<Role, 'owner'>, Record<string, Level>> = {
-  marketing: {
-    '/marketing': 'edit',
-    '/content': 'edit',
-    '/crm': 'view',
-    '/tasks': 'edit',
+  crew: {},
+  supervisor: SUPERVISOR,
+  manager: {
+    ...SUPERVISOR,
+    '/suppliers': 'edit', '/stock': 'edit', '/approvals': 'edit',
+    '/cogs': 'edit', '/flr': 'edit', '/mgmt': 'edit', '/docs': 'edit', '/people': 'edit',
   },
-  sales: { '/crm': 'edit', '/tasks': 'edit' },
-  ops: { '/suppliers': 'edit', '/stock': 'edit', '/count': 'edit', '/vault': 'edit', '/tasks': 'edit' },
-  // Staff only clock in and out. Anything more is ticked for them one by one in Admin.
-  staff: {},
 }
 
 // Tabs an admin can tick for one person on top of their role. Admin is left out
@@ -44,6 +44,8 @@ export const GRANTABLE_TABS = [
   { href: '/suppliers', label: 'Suppliers' },
   { href: '/stock', label: 'Stock' },
   { href: '/count', label: 'Stock count' },
+  { href: '/people', label: 'Team list' },
+  { href: '/team', label: 'Roster & clock history' },
   { href: '/scan', label: 'Scan invoices' },
   { href: '/docs', label: 'Doc Center' },
   { href: '/chat', label: 'Chat' },
@@ -54,13 +56,10 @@ export const GRANTABLE_TABS = [
   { href: '/crm', label: 'CRM' },
 ]
 
-// Pages every logged-in person gets, whatever their role.
+// Pages every logged-in person gets, whatever their level (Crew and up).
 // /hr is open to everyone because lib/hr/guard.ts decides record by record who sees
-// what there.
-const EVERYONE = ['/account', '/scan', '/clock', '/chat', '/tasks', '/hr']
-
-// What every Staff login gets without any ticks.
-const STAFF_BASE = ['/account', '/clock']
+// what there (their own leave).
+const EVERYONE = ['/account', '/clock', '/chat', '/tasks', '/hr']
 
 // The first part of a path, so /hr/leave follows the rule for /hr.
 const tabOf = (path: string) => '/' + (path.split('/')[1] ?? '')
@@ -68,26 +67,25 @@ const tabOf = (path: string) => '/' + (path.split('/')[1] ?? '')
 export function accessLevel(user: AccessUser, path: string): Level | null {
   if (user.role === 'owner') return 'edit'
   const tab = tabOf(path)
-  // Staff get only their account and clock in by default; other roles get the EVERYONE pages.
-  if ((user.role === 'staff' ? STAFF_BASE : EVERYONE).includes(tab)) return 'edit'
+  if (EVERYONE.includes(tab)) return 'edit'
   if (user.extra_tabs.includes(tab)) return 'edit'
   return ROLE_ACCESS[user.role as keyof typeof ROLE_ACCESS]?.[tab] ?? null
 }
 
 // Links for owners only. The HR pages stay open to supervisors through the HR tab, so
 // this hides the shortcut from the menu rather than blocking the page.
-const OWNER_LINKS = ['/hr/leave', '/hr/people']
+const OWNER_LINKS = ['/hr/leave']
 // Clocking in is for staff, so owners don't get it.
 export const showsTab = (user: AccessUser, href: string) => {
   if (!accessLevel(user, href)) return false
   return user.role === 'owner' ? href !== '/clock' : !OWNER_LINKS.includes(href)
 }
 
-// Where someone lands after login: staff go straight to clock in, everyone else to
+// Where someone lands after login: crew go straight to clock in, everyone else to
 // the Dashboard if they have it, otherwise their first tab. /account always works, so
 // nobody ends up on a dead page.
 export function homeFor(user: AccessUser): string {
-  if (user.role === 'staff') return '/clock'
+  if (user.role !== 'owner' && user.role !== 'manager') return '/clock'
   const first = GRANTABLE_TABS.find(t => accessLevel(user, t.href))
   return first ? first.href : '/account'
 }

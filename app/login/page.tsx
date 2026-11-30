@@ -26,7 +26,7 @@ export default function Login() {
         window.location.href = body.home || '/'
         return
       }
-      setError("That staff ID, email or password didn't match. Try again.")
+      setError("That email or password didn't match. Try again.")
     } catch {
       setError('Something went wrong reaching the server. Check your connection and try again.')
     } finally {
@@ -46,7 +46,7 @@ export default function Login() {
           type="text"
           autoCapitalize="none"
           autoComplete="username"
-          placeholder="Staff ID or email"
+          placeholder="Email"
           value={email}
           onChange={e => setEmail(e.target.value)}
           autoFocus

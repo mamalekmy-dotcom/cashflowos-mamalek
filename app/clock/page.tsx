@@ -133,7 +133,7 @@ export default async function Clock({ searchParams }: { searchParams: Promise<{ 
             </div>
             <LeaveApply today={today} types={(types ?? []).map(t => ({ code: t.code, name: t.name }))} />
           </>
-        ) : <p className="cap">Your leave profile isn&apos;t linked yet. Ask the owner to link your login on your Staff profile.</p>}
+        ) : <p className="cap">Your leave profile isn&apos;t linked yet. Ask the owner to link your login on your Team profile.</p>}
       </section>
     </div>
   )

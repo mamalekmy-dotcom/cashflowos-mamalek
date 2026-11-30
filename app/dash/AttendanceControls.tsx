@@ -47,7 +47,7 @@ export function AddPunchForm({ staff, day }: { staff: { id: number; name: string
   if (!open) return <button type="button" className="btn ghost" onClick={() => setOpen(true)}>+ Add a missed punch</button>
   return (
     <form className="att-add" onSubmit={e => { e.preventDefault(); go(() => addPunch(Number(who), date, time, kind)) }}>
-      <select className="login-input" value={who} onChange={e => setWho(e.target.value)} aria-label="Staff">
+      <select className="login-input" value={who} onChange={e => setWho(e.target.value)} aria-label="Person">
         {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
       <select className="login-input" value={kind} onChange={e => setKind(e.target.value)} aria-label="Punch">

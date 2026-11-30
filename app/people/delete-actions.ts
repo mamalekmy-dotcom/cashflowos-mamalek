@@ -11,7 +11,7 @@ type Result = { ok: boolean; message: string }
 // owner's own account. Someone who simply left should be set to "Left" instead.
 export async function deleteStaff(personId: number): Promise<Result> {
   const me = await getCurrentUser()
-  if (!me || me.role !== 'owner') return { ok: false, message: 'Only an owner can delete staff.' }
+  if (!me || me.role !== 'owner') return { ok: false, message: 'Only an owner can delete someone.' }
   const { data: person } = await supabase.from('hr_people').select('id, full_name, user_id').eq('id', personId).maybeSingle()
   if (!person) return { ok: false, message: 'Already deleted.' }
 
@@ -41,6 +41,7 @@ export async function deleteStaff(personId: number): Promise<Result> {
   }
   await supabase.from('hr_audit').insert({ actor_id: me.id, action: 'delete', entity: 'hr_people', entity_id: personId, detail: { name: person.full_name, login: Boolean(login) } })
   revalidatePath('/hr', 'layout')
+  revalidatePath('/people')
   revalidatePath('/')
   return { ok: true, message: `${person.full_name} deleted.` }
 }

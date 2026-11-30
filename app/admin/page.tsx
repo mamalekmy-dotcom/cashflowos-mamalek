@@ -1,22 +1,31 @@
-import { supabase } from '@/lib/supabase'
+import Link from 'next/link'
 import { requireOwner } from '@/lib/auth'
-import AdminPanel, { type PanelUser } from './AdminPanel'
 
 export const dynamic = 'force-dynamic'
 
-export default async function Admin() {
-  await requireOwner()
-  const { data } = await supabase
-    .from('app_users')
-    .select('id, name, email, role, extra_tabs, telegram_id, active, can_send_bills')
-    .order('active', { ascending: false })
-    .order('name')
+const ITEMS = [
+  { href: '/people', title: 'Team', text: 'Add people (personal invite link), their personal info, login & access, reset passwords.' },
+  { href: '/hr/settings', title: 'Leave rules', text: 'Leave types, public holidays, how days are counted, who may approve.' },
+  { href: '/team', title: 'Roster, shifts & shop pin', text: 'Shift times and breaks, and where clock-in is allowed.' },
+  { href: '/subscriptions', title: 'Subscriptions', text: 'Paid tools and when they renew.' },
+]
 
+// Settings (was Admin): outlet-wide things only. Anything about one person is on Team.
+export default async function Settings() {
+  await requireOwner()
   return (
-    <>
-      <h1 className="ph">Admin</h1>
-      <p className="cap">Add people, set what they can reach, and disable anyone who leaves.</p>
-      <AdminPanel users={(data ?? []) as PanelUser[]} />
-    </>
+    <div className="doc-page">
+      <h1 className="ph">Settings</h1>
+      <p className="cap">Outlet-wide settings. Anything about one person (personal info, login, level, reset password) is on <Link href="/people">Team</Link>.</p>
+      {ITEMS.map(i => (
+        <Link key={i.href} href={i.href} className="sb-card team-row">
+          <span style={{ flex: 1 }}>
+            <span className="doc-title" style={{ display: 'block' }}>{i.title}</span>
+            <span className="cap">{i.text}</span>
+          </span>
+          <span aria-hidden="true">›</span>
+        </Link>
+      ))}
+    </div>
   )
 }

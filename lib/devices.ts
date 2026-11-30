@@ -14,6 +14,6 @@ export async function decideDeviceAs(id: number, approve: boolean, ownerId: numb
   }
   const { error } = await supabase.from('staff_devices').update({ status: approve ? 'approved' : 'rejected', decided_by: ownerId, decided_at: now }).eq('id', id)
   if (error) return { ok: false, message: error.message }
-  const name = (dev.app_users as any)?.name ?? 'Staff'
+  const name = (dev.app_users as any)?.name ?? 'Someone'
   return { ok: true, message: approve ? `${name}'s new phone approved. The old one no longer works.` : `${name}'s new phone rejected.` }
 }

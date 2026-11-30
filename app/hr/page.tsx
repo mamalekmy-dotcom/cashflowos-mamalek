@@ -49,7 +49,7 @@ export default async function HRHome() {
       <div className="grid">
         <Stat label="Leave to decide" value={pending?.length ?? 0} yes={!!pending?.length} href="/hr/leave" />
         <Stat label="Away in the next 7 days" value={away?.length ?? 0} />
-        {hr ? <Stat label="Headcount" value={current.length} href="/hr/people" /> : null}
+        {hr ? <Stat label="Headcount" value={current.length} href="/people" /> : null}
         {hr ? <Stat label="Probation ending ≤30 days" value={probation.length} yes={probation.length > 0} /> : null}
       </div>
 
@@ -75,9 +75,9 @@ export default async function HRHome() {
           <p className="rowlabel" style={{ marginTop: 18 }}>Headcount</p>
           <p className="cap">{byDept.map(([d, n]) => `${d}: ${n}`).join(' · ') || 'No profiles yet. Add them under People.'}</p>
           <p className="rowlabel" style={{ marginTop: 18 }}>Probation ending soon</p>
-          {probation.length ? probation.map(p => <p className="cap" key={p.id} style={{ margin: '2px 0' }}>• <Link href={`/hr/people/${p.id}`}>{p.full_name}</Link>: {p.probation_end}</p>) : <p className="cap">None in the next 30 days.</p>}
+          {probation.length ? probation.map(p => <p className="cap" key={p.id} style={{ margin: '2px 0' }}>• <Link href={`/people/${p.id}?tab=info`}>{p.full_name}</Link>: {p.probation_end}</p>) : <p className="cap">None in the next 30 days.</p>}
           <p className="rowlabel" style={{ marginTop: 18 }}>Reviews due soon</p>
-          {reviews.length ? reviews.map(p => <p className="cap" key={p.id} style={{ margin: '2px 0' }}>• <Link href={`/hr/people/${p.id}`}>{p.full_name}</Link>: {p.next_review_date}</p>) : <p className="cap">None in the next 30 days.</p>}
+          {reviews.length ? reviews.map(p => <p className="cap" key={p.id} style={{ margin: '2px 0' }}>• <Link href={`/people/${p.id}?tab=info`}>{p.full_name}</Link>: {p.next_review_date}</p>) : <p className="cap">None in the next 30 days.</p>}
           {list.some(p => p.is_demo) ? <p className="cap" style={{ marginTop: 18 }}>⚠️ Demo profiles are included in these numbers. They are named “DEMO — …”.</p> : null}
         </>
       ) : null}

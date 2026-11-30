@@ -185,11 +185,11 @@ export function PersonEditor({ initial, managers, logins }: { initial: PersonFor
       e.preventDefault()
       go(async () => {
         const r = await savePerson(f)
-        if (r.ok && !f.id && r.id) window.location.href = `/hr/people/${r.id}`
+        if (r.ok && !f.id && r.id) window.location.href = `/people/${r.id}`
         return r
       })
     }}>
-      <p className="rowlabel">{f.id ? 'Profile' : 'New staff profile'}</p>
+      <p className="rowlabel">{f.id ? 'Personal info' : 'New profile'}</p>
       <Field label="HR number" value={f.staff_no ?? ''} onChange={set('staff_no')} placeholder="Your own number, e.g. ML002" />
       <Field label="Full name" value={f.full_name} onChange={set('full_name')} />
       <Field label="Preferred name" value={f.preferred_name} onChange={set('preferred_name')} />
@@ -246,7 +246,7 @@ export function LeaveTypeForm() {
       <Field label="Name" value={f.name} onChange={v => setF(s => ({ ...s, name: v }))} placeholder="e.g. Annual leave" />
       {check('allow_half_day', 'Half days allowed')}
       {check('allow_negative', 'Can go below zero (e.g. unpaid leave)')}
-      {check('active', 'Staff can apply for it')}
+      {check('active', 'The team can apply for it')}
       <Field label="Policy note" value={f.notes} onChange={v => setF(s => ({ ...s, notes: v }))} placeholder="Where the rule comes from" />
       <Msg text={message} />
       <button className="btn" type="submit" disabled={pending} style={{ marginTop: 12 }}>Save leave type</button>

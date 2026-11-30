@@ -671,3 +671,18 @@ alter table documents add column if not exists drive_id text;
 alter table documents add column if not exists drive_link text;
 update documents set category = case kind when 'invoice' then 'supplier' when 'claim' then 'claim' else 'other' end where category = 'other';
 create index if not exists documents_category_idx on documents (category, doc_date);
+
+-- Personal invite links (/join/<token>, lib/invites.ts): one per person not yet registered.
+create table if not exists invites (
+  id         bigint generated always as identity primary key,
+  token      text        not null unique,
+  person_id  bigint      not null references hr_people(id) on delete cascade,
+  level      text        not null default 'crew',   -- manager | supervisor | crew
+  created_by bigint      references app_users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  used_at    timestamptz
+);
+create index if not exists invites_person_idx on invites (person_id);
+alter table invites enable row level security;
+-- Levels (2026-11-30): owner | manager | supervisor | crew. Old roles became crew.
+-- update app_users set role = 'crew' where role in ('staff', 'ops', 'marketing', 'sales');

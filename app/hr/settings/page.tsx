@@ -40,7 +40,7 @@ export default async function HRSettings() {
             ))}
           </tbody>
         </table>
-      ) : <p className="cap">⚠️ No leave types yet. Staff can’t apply until at least one is added. Entitlements per person are set on each profile.</p>}
+      ) : <p className="cap">⚠️ No leave types yet. Nobody can apply until at least one is added. Entitlements per person are set on each profile.</p>}
       <LeaveTypeForm />
 
       <h2 className="rowlabel" style={{ marginTop: 20 }}>Counting rules</h2>

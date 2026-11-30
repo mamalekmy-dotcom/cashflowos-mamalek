@@ -88,7 +88,7 @@ export function SectionCounters({ sections, staff, owners }: { sections: string[
   const [on, setOn] = useState(() => new Set(Object.entries(owners).flatMap(([s, us]) => us.map(u => `${s}|${u.id}`))))
   const [msg, setMsg] = useState('')
   const [pending, start] = useTransition()
-  if (!staff.length) return <p className="cap">Nobody else has the Stock count tab yet. Tick <strong>Stock count</strong> for the staff in Admin, then come back to give them sections.</p>
+  if (!staff.length) return <p className="cap">Nobody else has the Stock count tab yet. Tick <strong>Stock count</strong> for them in Team → Login &amp; access, then come back to give them sections.</p>
   return (
     <>
       {sections.map(s => (

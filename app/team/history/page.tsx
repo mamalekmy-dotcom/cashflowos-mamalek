@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { requireOwner } from '@/lib/auth'
+import { requireTab } from '@/lib/auth'
 import { todayISO } from '@/lib/records'
 import { supabase } from '@/lib/supabase'
 
@@ -17,7 +17,7 @@ type Row = { id: number; user_id: number; kind: string; punched_at: string; lat:
 // Every punch for one day, or one person's last month, with the selfie and the place
 // it was taken. Selfies are private, so each link only lasts an hour.
 export default async function ClockHistory({ searchParams }: { searchParams: Promise<{ day?: string; person?: string }> }) {
-  await requireOwner()
+  await requireTab('/team')
   const { day: askedDay, person: askedPerson } = await searchParams
   const today = todayISO()
   const day = /^\d{4}-\d{2}-\d{2}$/.test(askedDay ?? '') ? (askedDay as string) : today
@@ -69,7 +69,7 @@ export default async function ClockHistory({ searchParams }: { searchParams: Pro
 
       {rows.length ? (
         <table className="tbl">
-          <thead><tr><th>When</th><th>Staff</th><th>Punch</th><th>Location</th><th>Selfie</th></tr></thead>
+          <thead><tr><th>When</th><th>Name</th><th>Punch</th><th>Location</th><th>Selfie</th></tr></thead>
           <tbody>
             {rows.map(r => {
               const photo = photoUrl(r.photo_path)

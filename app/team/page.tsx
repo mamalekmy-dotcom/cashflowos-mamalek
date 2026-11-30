@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { requireOwner } from '@/lib/auth'
+import { requireTab } from '@/lib/auth'
 import { reportFor, type PersonReport, type Punch } from '@/lib/attendance'
 import { ROLES } from '@/lib/access'
 import { todayISO } from '@/lib/records'
@@ -154,7 +154,7 @@ async function Shop() {
 }
 
 export default async function TalentHQ({ searchParams }: { searchParams: Promise<{ tab?: string; week?: string; month?: string }> }) {
-  await requireOwner()
+  await requireTab('/team')
   const { tab = 'week', week, month } = await searchParams
   const today = todayISO()
   const monday = new Date(`${today}T00:00:00Z`)

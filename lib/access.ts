@@ -72,6 +72,11 @@ export function accessLevel(user: AccessUser, path: string): Level | null {
   return ROLE_ACCESS[user.role as keyof typeof ROLE_ACCESS]?.[tab] ?? null
 }
 
+// Tabs the team sees as "Coming soon" until launch. Owners use them as normal.
+// To launch one, take it out of this list.
+export const COMING_SOON = ['/hr', '/chat']
+export const isComingSoon = (user: AccessUser, href: string) => user.role !== 'owner' && COMING_SOON.includes(tabOf(href))
+
 // Links for owners only. The HR pages stay open to supervisors through the HR tab, so
 // this hides the shortcut from the menu rather than blocking the page.
 const OWNER_LINKS = ['/hr/leave']

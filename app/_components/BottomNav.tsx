@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 import MoreSheet, { type MoreTab } from './MoreSheet'
-import { showsTab, type AccessUser } from '@/lib/access'
+import { isComingSoon, showsTab, type AccessUser } from '@/lib/access'
 
 // 👉 The phone bottom bar (shown ≤768px). Four thumb-size primary tabs + a
 //    "More" button that opens the slide-up sheet with everything else, so all
@@ -59,6 +59,7 @@ export default function BottomNav({ user }: { user: AccessUser }) {
           >
             <span className="ico" aria-hidden="true">{t.ico}</span>
             {t.label}
+            {isComingSoon(user, t.href) ? <span className="bn-soon">Soon</span> : null}
           </Link>
         ))}
         {more.length > 0 ? (
@@ -74,7 +75,7 @@ export default function BottomNav({ user }: { user: AccessUser }) {
           </button>
         ) : null}
       </nav>
-      <MoreSheet tabs={more} open={moreOpen} onClose={() => setMoreOpen(false)} />
+      <MoreSheet tabs={more.map(t => (isComingSoon(user, t.href) ? { ...t, label: `${t.label} · coming soon` } : t))} open={moreOpen} onClose={() => setMoreOpen(false)} />
     </>
   )
 }

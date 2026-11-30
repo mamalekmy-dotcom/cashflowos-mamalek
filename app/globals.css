@@ -565,3 +565,6 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .inv-box { border: 1px dashed var(--line-2); border-radius: 12px; padding: 10px 12px; }
 .sb-tabs a { text-align: center; padding: 10px; border-radius: 10px; font-weight: 600; color: var(--ink); text-decoration: none; }
 .sb-tabs a.on { background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+/* "Soon" tag on tabs not launched to the team yet (COMING_SOON in lib/access.ts) */
+.bn-soon { display: inline-block; font-size: 9px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; background: rgba(182,128,42,.18); color: #6E521A; border-radius: 6px; padding: 1px 5px; margin-left: 4px; vertical-align: middle; }
+.bottomnav .bn-soon { display: block; margin: 2px auto 0; width: fit-content; }

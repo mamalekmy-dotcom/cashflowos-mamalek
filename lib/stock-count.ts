@@ -7,7 +7,7 @@ import { countList, type SheetCountItem } from './stock-sheet'
 // the CLOSING column in the stock sheet (and next month's opening), and locks COGS.
 
 // Reminders (9pm team, 11pm owner) start with this month. The page works for any month.
-export const FIRST_COUNT = '2026-11'
+export const FIRST_COUNT = '2026-12' // November 2026 is keyed into the sheet by hand
 // The count stays open into the new month until approved, up to this day.
 const OPEN_UNTIL_DAY = 7
 // Flags: used this much more or less than usual (share of usual), worth at least this much.
@@ -22,9 +22,8 @@ export const monthLabel = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocal
 // into the first week of the next month (until approved).
 export function openCountMonth(today: string): string | null {
   const ym = today.slice(0, 7)
-  if (today === lastDayOf(ym)) return ym
-  if (Number(today.slice(8)) <= OPEN_UNTIL_DAY) return ymShift(ym, -1)
-  return null
+  const m = today === lastDayOf(ym) ? ym : Number(today.slice(8)) <= OPEN_UNTIL_DAY ? ymShift(ym, -1) : null
+  return m && m >= FIRST_COUNT ? m : null
 }
 
 export type CountRow = SheetCountItem & {

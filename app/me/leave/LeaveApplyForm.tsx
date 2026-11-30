@@ -94,8 +94,9 @@ export default function LeaveApplyForm({ t, today, teamOff, mine, left }: {
       </div>
 
       <input className="login-input" placeholder={t['leave.reason']} value={reason} onChange={e => setReason(e.target.value)} style={{ marginTop: 10 }} />
+      {!left ? <p className="login-error">{t['leave.noneLeft']}</p> : null}
       {msg ? <p className={msg.ok ? 'crew-ok' : 'login-error'}>{msg.ok ? '✓ ' : ''}{msg.message}</p> : null}
-      <button className="btn" type="submit" disabled={pending || !from || left === 0} style={{ width: '100%', marginTop: 12 }}>{pending ? t['common.sending'] : t['leave.send']}</button>
+      <button className="btn" type="submit" disabled={pending || !from || !left} style={{ width: '100%', marginTop: 12 }}>{pending ? t['common.sending'] : t['leave.send']}</button>
     </form>
   )
 }

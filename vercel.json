@@ -7,6 +7,14 @@
     {
       "path": "/api/cron-evening",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/cron-evening?count=team",
+      "schedule": "0 13 28-31 * *"
+    },
+    {
+      "path": "/api/cron-evening?count=owner",
+      "schedule": "0 15 28-31 * *"
     }
   ]
 }

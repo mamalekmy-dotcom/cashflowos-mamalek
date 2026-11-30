@@ -23,7 +23,7 @@ const ROLE_ACCESS: Record<Exclude<Role, 'owner'>, Record<string, Level>> = {
     '/tasks': 'edit',
   },
   sales: { '/crm': 'edit', '/tasks': 'edit' },
-  ops: { '/suppliers': 'edit', '/stock': 'edit', '/vault': 'edit', '/tasks': 'edit' },
+  ops: { '/suppliers': 'edit', '/stock': 'edit', '/count': 'edit', '/vault': 'edit', '/tasks': 'edit' },
   // Staff only clock in and out. Anything more is ticked for them one by one in Admin.
   staff: {},
 }
@@ -43,6 +43,7 @@ export const GRANTABLE_TABS = [
   { href: '/vault', label: 'Vault' },
   { href: '/suppliers', label: 'Suppliers' },
   { href: '/stock', label: 'Stock' },
+  { href: '/count', label: 'Stock count' },
   { href: '/scan', label: 'Scan invoices' },
   { href: '/docs', label: 'Doc Center' },
   { href: '/chat', label: 'Chat' },

@@ -30,6 +30,7 @@ const TABS: MoreTab[] = [
   { href: '/hr', label: 'HR', ico: '🧑‍💼' },
   { href: '/suppliers', label: 'Suppliers', ico: '🚚' },
   { href: '/stock', label: 'Stock', ico: '📦' },
+  { href: '/count', label: 'Stock count', ico: '🧮' },
   { href: '/scan', label: 'Scan', ico: '📷' },
   { href: '/docs', label: 'Doc Center', ico: '📁' },
   { href: '/admin', label: 'Admin', ico: '🛠️' },

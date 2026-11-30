@@ -51,3 +51,10 @@ export const saveDocFile = (body: { photo: { base64: string; mime: string }; dat
   call<{ fileId: string; link: string }>('saveDoc', body)
 // Undo a recorded bill: subtract it from the stock and Purchase tabs and drop its log rows.
 export const removeReceipt = (key: string) => call<{ removed: number }>('removeReceipt', { key })
+// Month-end count (lib/stock-count.ts): every item with what it had, the approved
+// closing written back, and a month tab's lost totals/opening put back.
+export type SheetCountItem = { row: number; name: string; section: string; uom: string; price: number; open: number; bought: number; close: number | null }
+export const countList = (ym: string) => call<{ tab: string; items: SheetCountItem[] }>('countList', { ym })
+export const writeClosing = (ym: string, counts: { row: number; name: string; qty: number }[]) =>
+  call<{ tab: string; written: number; missing: string[]; carried: number }>('writeClosing', { ym, counts })
+export const repairMonth = (ym: string) => call<{ tab: string; sums: number; opens: number }>('repairMonth', { ym })

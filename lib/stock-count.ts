@@ -40,7 +40,7 @@ export type CountData = {
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000
-const qtyText = (n: number) => String(round(n))
+const qtyText = (n: number) => String(Math.abs(n) >= 20 ? Math.round(n) : Math.round(n * 100) / 100)
 
 // Usual use per item (by name): opening + bought − closing, averaged over the last 3
 // months that have a count. Closing is the next month's opening when that's in.

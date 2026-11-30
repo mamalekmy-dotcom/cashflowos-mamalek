@@ -12,7 +12,7 @@ const PILL: Record<string, string> = { new: 'pending', approved: 'approved', pai
 export default async function MyRequests() {
   const { user, t } = await crewContext()
   const { data } = await supabase.from('documents').select('id, category, status, amount, note, doc_date, start_date, end_date, created_at')
-    .eq('created_by', user.id).in('category', ['claim', 'mc']).order('created_at', { ascending: false }).limit(50)
+    .eq('created_by', user.id).eq('category', 'claim').order('created_at', { ascending: false }).limit(50)
   const label = (s: string) => t[`req.${s === 'filed' ? 'approved' : s}` as Key] ?? s
   return (
     <div className="doc-page">
@@ -20,7 +20,6 @@ export default async function MyRequests() {
       <h1 className="ph">{t['me.requests']}</h1>
       <div className="btnrow" style={{ margin: '8px 0 12px' }}>
         <Link className="btn" href="/me/claim">+ {t['quick.claim']}</Link>
-        <Link className="btn ghost" href="/me/mc">+ MC</Link>
       </div>
       {(data ?? []).length ? ((data ?? []) as any[]).map(d => (
         <div key={d.id} className="sb-card team-row">

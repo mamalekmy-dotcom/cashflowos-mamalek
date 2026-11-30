@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 // Tabs already on the crew bar or on Home; "More for you" lists anything else they may open.
 const ON_BAR = ['/', '/clock', '/chat', '/tasks', '/me', '/scan', '/docs', '/hr', '/account']
 
-// Me, like Escor: profile card, Work (schedule, attendance, claims & MC, leave),
+// Me, like Escor: profile card, Work (schedule, attendance, claims),
 // this phone (Add to Home Screen), language, extra tabs, sign out.
 export default async function Me() {
   const { user, t } = await crewContext()
@@ -51,7 +51,6 @@ export default async function Me() {
       {row('/me/schedule', '🗓️', t['me.schedule'], t['me.scheduleSub'])}
       {row('/me/attendance', '🕓', t['me.attendance'], t['me.attendanceSub'])}
       {row('/me/requests', '🧾', t['me.requests'], t['me.requestsSub'])}
-      {row('/hr', '🌴', t['me.leave'], t['common.comingSoon'], user.role !== 'owner')}
 
       {extra.length ? (
         <>

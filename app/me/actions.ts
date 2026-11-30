@@ -102,6 +102,7 @@ export async function submitClaim(form: FormData): Promise<Result> {
 export async function submitMC(form: FormData): Promise<Result> {
   try {
     const user = await me()
+    if (user.role !== 'owner') return { ok: false, message: 'Not available.' } // leave/MC off for the team for now
     const t = dictFor(user.lang)
     const from = clean(form.get('from'))
     const to = clean(form.get('to')) || from

@@ -59,7 +59,8 @@ export const GRANTABLE_TABS = [
 // what there (their own leave).
 // /me is their own page (profile, schedule, attendance, claims & MC, report a problem).
 // /scan and /docs: every crew may snap a bill (owners approve) and upload their own documents.
-const EVERYONE = ['/account', '/clock', '/chat', '/tasks', '/hr', '/me', '/scan', '/docs', '/hub']
+// /hr (leave) is left out for now: owners only until leave is launched to the team.
+const EVERYONE = ['/account', '/clock', '/chat', '/tasks', '/me', '/scan', '/docs', '/hub']
 
 // The first part of a path, so /hr/leave follows the rule for /hr.
 const tabOf = (path: string) => '/' + (path.split('/')[1] ?? '')

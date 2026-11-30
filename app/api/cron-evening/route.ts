@@ -47,12 +47,13 @@ async function countReminder(kind: string, today: string) {
   if (today !== lastDayOf(month) || month < FIRST_COUNT) return Response.json({ ok: true, skipped: 'not count day' })
   const data = await loadCount(month)
   if (data.closed) return Response.json({ ok: true, skipped: 'approved' })
-  const who = (s: string) => (data.owners[s] ?? []).map(o => o.name).join(', ') || 'owner'
+  const who = (s: string) => (data.owners[s] ?? []).map(o => o.name).join(', ') || 'anyone'
   let text: string
   let to: string[]
   if (kind === 'team') {
-    text = `📦 <b>Month-end stock count tonight (${esc(monthLabel(month))})</b>\n\nAfter closing, open <b>Stock count</b> and count your sections:\n` +
-      data.sections.map(s => `• ${esc(s)}: ${esc(who(s))}`).join('\n') +
+    const split = Object.keys(data.owners).length > 0
+    text = `📦 <b>Month-end stock count tonight (${esc(monthLabel(month))})</b>\n\nAfter closing, open <b>Stock count</b> in the app and ` +
+      (split ? `count your sections:\n${data.sections.map(s => `• ${esc(s)}: ${esc(who(s))}`).join('\n')}` : `count every section together (${data.rows.filter(r => !r.optional).length} items). Split the shelves between you; the app shows what's done.`) +
       `\n\nType what is on the shelf now. Half a pack = 0.5. It saves as you go.\n${APP}/count`
     to = teamChats()
   } else {

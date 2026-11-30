@@ -43,8 +43,9 @@ export default async function StockCount({ searchParams }: { searchParams: Promi
     )
   }
 
-  // Staff see only their sections.
-  const mySections = owner ? data.sections : data.sections.filter(s => (data.owners[s] ?? []).some(o => o.id === user.id))
+  // Staff see their sections; anyone with no section given sees every section.
+  const given = data.sections.filter(s => (data.owners[s] ?? []).some(o => o.id === user.id))
+  const mySections = owner || !given.length ? data.sections : given
   const items = data.rows.filter(r => mySections.includes(r.section)).map(toItem)
   const editable = !data.closed && (owner || open === month)
   const head = (
@@ -61,7 +62,7 @@ export default async function StockCount({ searchParams }: { searchParams: Promi
         {data.closed ? <p className="cap">Approved, thank you. This count is closed.</p>
           : <p className="cap">Count what is on the shelf now, in the unit we buy it in (kg, pack, bottle). Half a pack = 0.5. Each number saves when you move to the next box; you can stop and carry on later.</p>}
         {items.length ? <CountList month={month} items={items} editable={editable} />
-          : <p className="login-error">No section is given to you yet. Ask the owner to assign you one.</p>}
+          : <p className="login-error">Nothing to count yet.</p>}
       </div>
     )
   }
@@ -110,7 +111,7 @@ export default async function StockCount({ searchParams }: { searchParams: Promi
 
       <div className="card">
         <div className="card-head"><p className="card-title">Who counts what</p></div>
-        <p className="cap" style={{ marginTop: 0 }}>Tap names to give them a section. They only see their own sections. Owners can count any.</p>
+        <p className="cap" style={{ marginTop: 0 }}>Everyone ticked for Stock count sees all sections. To split the work, tap names under a section: they then see only the sections you gave them.</p>
         <SectionCounters sections={data.sections} staff={staff} owners={data.owners} />
       </div>
 

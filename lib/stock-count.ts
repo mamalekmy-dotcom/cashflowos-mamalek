@@ -7,7 +7,7 @@ import { countList, type SheetCountItem } from './stock-sheet'
 // the CLOSING column in the stock sheet (and next month's opening), and locks COGS.
 
 // Reminders (9pm team, 11pm owner) start with this month. The page works for any month.
-export const FIRST_COUNT = '2026-12'
+export const FIRST_COUNT = '2026-11'
 // The count stays open into the new month until approved, up to this day.
 const OPEN_UNTIL_DAY = 7
 // Flags: used this much more or less than usual (share of usual), worth at least this much.

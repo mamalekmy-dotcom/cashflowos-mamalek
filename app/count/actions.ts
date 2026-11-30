@@ -24,8 +24,9 @@ export async function saveCount(month: string, row: number, item: string, sectio
   if (!MONTH.test(month) || !Number.isInteger(row)) return { ok: false, message: 'Bad item.' }
   if (user.role !== 'owner') {
     if (openCountMonth(todayISO()) !== month) return { ok: false, message: 'This count is closed.' }
-    const { data } = await supabase.from('stock_count_sections').select('section').eq('user_id', user.id).eq('section', section).maybeSingle()
-    if (!data) return { ok: false, message: 'This section is not yours to count.' }
+    // No section given = they may count every section.
+    const { data } = await supabase.from('stock_count_sections').select('section').eq('user_id', user.id)
+    if (data?.length && !data.some(d => d.section === section)) return { ok: false, message: 'This section is not yours to count.' }
   }
   if (await isClosed(month)) return { ok: false, message: 'Already approved. Ask the owner to reopen it.' }
   const text = qty.trim()

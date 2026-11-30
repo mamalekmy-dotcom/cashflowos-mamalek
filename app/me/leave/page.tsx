@@ -4,6 +4,7 @@ import { datesBetween } from '@/lib/hr/rules'
 import { people, requestsBetween, teamBalances, AL } from '@/lib/hr/leave-board'
 import type { Key } from '@/lib/i18n'
 import { todayISO } from '@/lib/records'
+import { supabase } from '@/lib/supabase'
 import LeaveApplyForm from './LeaveApplyForm'
 
 export const dynamic = 'force-dynamic'
@@ -43,7 +44,22 @@ export default async function MyLeave() {
   const myReqs = mine.filter(r => r.personId === me.id).sort((a, c) => c.start.localeCompare(a.start))
   const myDays: Record<string, string> = {}
   for (const r of myReqs) if (r.status === 'approved' || r.status === 'pending') for (const d of datesBetween(r.start, r.end)) myDays[d] = r.status
-  // requestsBetween only returns live requests; that's what crew need to see.
+  // Waiting for approval + approval history: every request of mine this year and next,
+  // any status, with who decided and when.
+  const [{ data: all }, { data: types }] = await Promise.all([
+    supabase.from('hr_leave_requests').select('id, leave_type, start_date, end_date, days, status, reason, created_at, decided_by, decided_at, decision_note')
+      .eq('person_id', me.id).gte('end_date', `${year}-01-01`).order('start_date', { ascending: false }),
+    supabase.from('hr_leave_types').select('code, name'),
+  ])
+  const rows = (all ?? []) as any[]
+  const deciders = [...new Set(rows.map(r => r.decided_by).filter(Boolean))]
+  const { data: us } = deciders.length ? await supabase.from('app_users').select('id, name').in('id', deciders) : { data: [] }
+  const who: Record<number, string> = Object.fromEntries(((us ?? []) as any[]).map(u => [u.id, String(u.name).split(' ')[0]]))
+  const tn: Record<string, string> = Object.fromEntries(((types ?? []) as any[]).map(x => [x.code, x.name]))
+  const typeName = (c: string) => (c === AL ? t['leave.annual'] : tn[c] ?? c)
+  const dates = (r: any) => r.start_date === r.end_date ? dayLabel(r.start_date, user.lang) : `${dayLabel(r.start_date, user.lang)} – ${dayLabel(r.end_date, user.lang)}`
+  const waiting = rows.filter(r => r.status === 'pending').sort((a, c) => a.start_date.localeCompare(c.start_date))
+  const history = rows.filter(r => r.status !== 'pending').sort((a, c) => String(c.decided_at ?? c.start_date).localeCompare(String(a.decided_at ?? a.start_date)))
   return (
     <div className="doc-page">
       <p className="cap" style={{ margin: 0 }}><Link href="/me">{t['common.back']}</Link></p>
@@ -54,12 +70,29 @@ export default async function MyLeave() {
         {b?.waiting ? <p className="s">{b.waiting} {t['leave.days']} {t['leave.waitingDays']}</p> : null}
       </div>
       <LeaveApplyForm t={t} today={today} teamOff={teamOff} mine={myDays} left={b?.left ?? null} />
-      <p className="rowlabel" style={{ margin: '16px 0 8px' }}>{t['leave.mine']}</p>
-      {myReqs.length ? myReqs.filter(r => r.type === AL || r.status !== 'cancelled').map(r => (
+      <p className="rowlabel" style={{ margin: '18px 0 8px' }}>{t['leave.waitingTitle']} ({waiting.length})</p>
+      {waiting.length ? waiting.map(r => (
         <div key={r.id} className="sb-card team-row">
           <span style={{ flex: 1 }}>
-            <span className="doc-title" style={{ display: 'block' }}>{r.start === r.end ? dayLabel(r.start, user.lang) : `${dayLabel(r.start, user.lang)} – ${dayLabel(r.end, user.lang)}`}</span>
-            <span className="cap">{r.days} {t['leave.days']}{r.reason && !r.reason.startsWith('Imported') ? ` · ${r.reason}` : ''}</span>
+            <span className="doc-title" style={{ display: 'block' }}>{dates(r)}</span>
+            <span className="cap">{r.days} {t['leave.days']} · {typeName(r.leave_type)}{r.reason ? ` · ${r.reason}` : ''}</span>
+            <span className="cap" style={{ display: 'block' }}>{t['leave.sentOn']} {dayLabel(String(r.created_at).slice(0, 10), user.lang)}</span>
+          </span>
+          <span className="pill pending">{t['leave.pending']}</span>
+        </div>
+      )) : <p className="cap">{t['leave.nothingWaiting']}</p>}
+
+      <p className="rowlabel" style={{ margin: '18px 0 8px' }}>{t['leave.historyTitle']}</p>
+      {history.length ? history.map(r => (
+        <div key={r.id} className="sb-card team-row">
+          <span style={{ flex: 1 }}>
+            <span className="doc-title" style={{ display: 'block' }}>{dates(r)}</span>
+            <span className="cap">{r.days} {t['leave.days']} · {typeName(r.leave_type)}{r.reason && !String(r.reason).startsWith('Imported') ? ` · ${r.reason}` : ''}</span>
+            <span className="cap" style={{ display: 'block' }}>
+              {String(r.reason ?? '').startsWith('Imported') ? t['leave.fromTracker']
+                : `${t[`leave.${r.status}` as Key] ?? r.status}${r.decided_by && who[r.decided_by] ? ` ${t['leave.by']} ${who[r.decided_by]}` : ''}${r.decided_at ? ` · ${dayLabel(String(r.decided_at).slice(0, 10), user.lang)}` : ''}`}
+            </span>
+            {r.decision_note ? <span className="cap" style={{ display: 'block' }}>“{r.decision_note}”</span> : null}
           </span>
           <span className={`pill ${PILL[r.status] ?? ''}`}>{t[`leave.${r.status}` as Key] ?? r.status}</span>
         </div>

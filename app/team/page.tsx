@@ -4,7 +4,7 @@ import { reportFor, type PersonReport, type Punch } from '@/lib/attendance'
 import { ROLES } from '@/lib/access'
 import { todayISO } from '@/lib/records'
 import { supabase } from '@/lib/supabase'
-import { CopyReport, OvertimeButtons, PinForm, ShiftForm, ShiftPicker } from './TeamControls'
+import { CopyReport, OvertimeButtons, PinForm, PublishButton, ShiftManager, ShiftPicker } from './TeamControls'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,11 +26,14 @@ type Person = { id: number; name: string; role: string }
 async function Week({ people, start }: { people: Person[]; start: string }) {
   const first = new Date(`${start}T00:00:00Z`)
   const days = Array.from({ length: 7 }, (_, i) => iso(new Date(first.getTime() + i * 86_400_000)))
-  const [{ data: shifts }, { data: roster }] = await Promise.all([
-    supabase.from('shift_types').select('code').order('code'),
+  const [{ data: shifts }, { data: roster }, { data: pub }] = await Promise.all([
+    supabase.from('shift_types').select('code').eq('archived', false).order('code'),
     supabase.from('roster').select('user_id, work_date, shift_code').gte('work_date', days[0]).lte('work_date', days[6]),
+    supabase.from('roster_weeks').select('published_at, app_users(name)').eq('week_start', start).maybeSingle(),
   ])
   const codes = (shifts ?? []).map(s => s.code as string)
+  const when = pub?.published_at ? new Date(pub.published_at).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''
+  const by = (pub?.app_users as unknown as { name: string } | null)?.name
   const shiftFor = (id: number, day: string) => roster?.find(r => r.user_id === id && r.work_date === day)?.shift_code ?? ''
   const jump = (by: number) => iso(new Date(first.getTime() + by * 7 * 86_400_000))
 
@@ -41,9 +44,13 @@ async function Week({ people, start }: { people: Person[]; start: string }) {
         <strong>{days[0]} to {days[6]}</strong>
         <Link className="btn ghost" href={`/team?week=${jump(1)}`} aria-label="Next week">›</Link>
       </div>
+      <div className={`publish-bar${pub ? ' on' : ''}`}>
+        <span>{pub ? <><b>Published</b> {when}{by ? ` by ${by}` : ''}. The team sees this week. Changes show to them straight away.</> : <><b>Draft.</b> The team can&apos;t see this week yet.</>}</span>
+        <PublishButton week={start} published={Boolean(pub)} />
+      </div>
       <div style={{ overflowX: 'auto' }}>
         <table className="tbl">
-          <thead><tr><th>Person</th>{days.map(d => <th key={d}>{d.slice(5)}</th>)}</tr></thead>
+          <thead><tr><th>Person</th>{days.map(d => <th key={d}>{d.slice(5)}<span className="wk-day">{new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })}</span></th>)}</tr></thead>
           <tbody>
             {people.map(person => (
               <tr key={person.id}>
@@ -129,23 +136,10 @@ async function Report({ people, month }: { people: Person[]; month: string }) {
 }
 
 async function Shifts({ owner }: { owner: boolean }) {
-  const { data } = await supabase.from('shift_types').select('code, start_time, end_time, break_minutes, start2, end2').order('code')
-  return (
-    <>
-      {owner ? <ShiftForm /> : <p className="cap">Shift hours are set by the owners.</p>}
-      <table className="tbl" style={{ maxWidth: 640 }}>
-        <tbody>
-          {(data ?? []).map(s => (
-            <tr key={s.code}>
-              <td data-label="Shift">{s.code}</td>
-              <td data-label="Hours">{String(s.start_time).slice(0, 5)}–{String(s.end_time).slice(0, 5)}{s.start2 ? `, ${String(s.start2).slice(0, 5)}–${String(s.end2).slice(0, 5)}` : ''}</td>
-              <td data-label="Break">{s.start2 ? 'split shift' : s.break_minutes ? `${s.break_minutes} min break` : 'no break'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  )
+  const { data } = await supabase.from('shift_types').select('code, start_time, end_time, break_minutes, start2, end2').eq('archived', false).order('code')
+  const t = (v: unknown) => (v ? String(v).slice(0, 5) : '')
+  const rows = (data ?? []).map(s => ({ code: s.code as string, start: t(s.start_time), end: t(s.end_time), breakMinutes: Number(s.break_minutes) || 0, start2: t(s.start2), end2: t(s.end2) }))
+  return <ShiftManager shifts={rows} owner={owner} />
 }
 
 async function Shop({ owner }: { owner: boolean }) {
@@ -176,7 +170,6 @@ export default async function TalentHQ({ searchParams }: { searchParams: Promise
             {label}{key === 'ot' && count ? ` · ${count}` : ''}
           </Link>
         ))}
-        <Link href="/team/history" className="btn ghost">Clock history</Link>
       </div>
       {tab === 'ot' ? <Overtime /> : null}
       {tab === 'report' ? <Report people={people} month={/^\d{4}-\d{2}$/.test(month ?? '') ? (month as string) : today.slice(0, 7)} /> : null}

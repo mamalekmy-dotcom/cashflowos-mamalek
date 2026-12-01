@@ -37,18 +37,24 @@ export async function monthPunches(userId: number, month: string): Promise<{ day
   return { days, minutes: days.reduce((s, d) => s + d.minutes, 0) }
 }
 
+const mondayOf = (d: string) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10) }
+
 export type RosterDay = { day: string; code: string | null; shift: Shift | null; mates: string[] }
 
 // Every day from `from` for `n` days: their shift (or off) and teammates on the same shift.
 export async function weekRoster(userId: number, from: string, n = 7): Promise<RosterDay[]> {
   const days = Array.from({ length: n }, (_, i) => addDays(from, i))
-  const [{ data: mine }, { data: all }] = await Promise.all([
+  // Only weeks the owners/managers published are shown to the team.
+  const mondays = [...new Set(days.map(mondayOf))]
+  const [{ data: mine }, { data: all }, { data: pub }] = await Promise.all([
     supabase.from('roster').select('work_date, shift_code, shift_types(code, start_time, end_time, break_minutes, start2, end2)').eq('user_id', userId).gte('work_date', days[0]).lte('work_date', days[n - 1]),
     supabase.from('roster').select('work_date, shift_code, user_id, app_users(name)').gte('work_date', days[0]).lte('work_date', days[n - 1]).neq('user_id', userId),
+    supabase.from('roster_weeks').select('week_start').in('week_start', mondays),
   ])
+  const open = new Set(((pub ?? []) as any[]).map(p => String(p.week_start)))
   return days.map(day => {
-    const r = ((mine ?? []) as any[]).find(x => x.work_date === day)
+    const r = open.has(mondayOf(day)) ? ((mine ?? []) as any[]).find(x => x.work_date === day) : undefined
     const mates = r ? ((all ?? []) as any[]).filter(x => x.work_date === day && x.shift_code === r.shift_code).map(x => x.app_users?.name).filter(Boolean) : []
-    return { day, code: r?.shift_code ?? null, shift: (r?.shift_types as Shift) ?? null, mates }
+    return { day, code: r?.shift_code ? String(r.shift_code).split('@')[0] : null, shift: (r?.shift_types as Shift) ?? null, mates }
   })
 }

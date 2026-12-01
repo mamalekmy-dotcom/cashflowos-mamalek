@@ -696,3 +696,13 @@ alter table documents add column if not exists end_date date;
 alter table documents add column if not exists paid_at timestamptz;
 alter table documents add column if not exists decided_by bigint references app_users(id) on delete set null;
 alter table documents add column if not exists leave_request_id bigint;
+
+-- Roster publishing (2 Dec 2026): the team only sees weeks listed here (Monday date).
+create table if not exists roster_weeks (
+  week_start   date primary key,
+  published_at timestamptz not null default now(),
+  published_by bigint references app_users(id) on delete set null
+);
+alter table roster_weeks enable row level security;
+-- Editing a shift's times keeps past days on an archived copy "F1@2026-12-02".
+alter table shift_types add column if not exists archived boolean not null default false;

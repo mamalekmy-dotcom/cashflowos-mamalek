@@ -7,7 +7,7 @@ import { supabase } from './supabase'
 // password, and their login is made at that level and tied to their Team profile.
 // One open link per person; sending a new one retires the old.
 
-export const APP_URL = 'https://cashflowos-mamalek-blush.vercel.app'
+export const APP_URL = 'https://mamalek.vercel.app'
 export const inviteUrl = (token: string) => `${APP_URL}/join/${token}`
 export const LEVEL_KEYS = ['manager', 'crew'] as const
 export const isLevel = (s: string): s is (typeof LEVEL_KEYS)[number] => (LEVEL_KEYS as readonly string[]).includes(s)

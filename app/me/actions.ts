@@ -14,7 +14,7 @@ import { supabase } from '@/lib/supabase'
 // problem reports. Each action checks who is asking; nobody acts for someone else.
 
 type Result = { ok: boolean; message: string }
-const APP = 'https://cashflowos-mamalek-blush.vercel.app'
+const APP = 'https://mamalek.vercel.app'
 const clean = (s: unknown) => String(s ?? '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim()
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`))

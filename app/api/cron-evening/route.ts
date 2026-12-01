@@ -11,7 +11,7 @@ import { FIRST_COUNT, finalQty, lastDayOf, loadCount, monthLabel } from '@/lib/s
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const APP = 'https://cashflowos-mamalek-blush.vercel.app'
+const APP = 'https://mamalek.vercel.app'
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export async function GET(req: Request) {

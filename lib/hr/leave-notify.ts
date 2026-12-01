@@ -8,7 +8,7 @@ import { clashesOf, people, requestsBetween, teamBalances, AL } from './leave-bo
 // The HR head's notice on every new leave application: who, when, days left after,
 // and any clash with someone in the same department, with Approve / Reject buttons.
 
-const APP = 'https://cashflowos-mamalek-blush.vercel.app'
+const APP = 'https://mamalek.vercel.app'
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 const span = (a: string, b: string) => (a === b ? day(a) : `${day(a)} – ${day(b)}`)

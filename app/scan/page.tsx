@@ -3,7 +3,6 @@ import { getCurrentUser } from '@/lib/auth'
 import { rm, todayISO } from '@/lib/records'
 import { supabase } from '@/lib/supabase'
 import { NOT_STOCK } from '@/lib/stock-logic'
-import { ClaimForm } from './ScanForms'
 import BillScanner from './BillScanner'
 
 export const dynamic = 'force-dynamic'
@@ -46,9 +45,9 @@ export default async function Scan() {
   return (
     <>
       <h1 className="ph">Scan</h1>
-      <p className="cap">Send in invoices, receipts and claims. Supplier bills go to the owner to approve for the stock sheet.</p>
+      <p className="cap">Send in supplier bills, invoices and receipts. They go into the stock sheet (or to the owner to approve).</p>
       <BillScanner />
-      <ClaimForm today={todayISO()} />
+      <p className="cap scan-claim-note">Paid with your own money and want it back? Use <a href="/me/claim">New claim</a> instead. A bill the shop paid for is not a claim.</p>
       {data?.length ? (
         <table className="tbl" style={{ maxWidth: 640 }}>
           <thead><tr><th>What</th><th>Amount</th><th>Status</th></tr></thead>

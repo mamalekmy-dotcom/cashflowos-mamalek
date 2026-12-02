@@ -1,6 +1,8 @@
 'use client'
 import { useRef, useState } from 'react'
-import { scanDocument } from './actions'
+import { Camera, CircleAlert, CircleCheck, FolderOpen } from 'lucide-react'
+import { STAGE_TEXT, useUploads } from '../_components/UploadCenter'
+import { Spinner } from '../_components/PendingIcon'
 import { fingerprint, findCorners, loadPhoto, pagesToPdf, scanPage, warmScanner, type Page, type Pt } from './scanner'
 import CropScreen from './CropScreen'
 
@@ -17,6 +19,7 @@ const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
 // straightened and cleaned to black and white in the phone. "+ Page" adds pages to the
 // same bill; a bill with several pages is sent as one PDF. Bills are sent one by one.
 export default function BillScanner() {
+  const uploads = useUploads()
   const [bills, setBills] = useState<Bill[]>([])
   const [crop, setCrop] = useState<Crop | null>(null)
   const [cropBusy, setCropBusy] = useState(false)
@@ -104,15 +107,16 @@ export default function BillScanner() {
     void nextPhoto()
   }
 
-  const sendAll = async () => {
+  // Hand the bills to the upload center: they keep going if staff leave this page, and
+  // a pop-up says how each one went.
+  const sendAll = () => {
     const list = bills.filter(b => b.result === undefined)
-    setBusy(true)
     setNote('')
-    for (let k = 0; k < list.length; k++) {
-      const b = list[k]
-      setProgress(`Reading ${k + 1} of ${list.length}…`)
-      let res: { ok: boolean; message: string }
-      try {
+    uploads.send(list.map((b, k) => ({
+      id: b.id,
+      preview: b.pages[0]?.preview ?? null,
+      label: `Bill ${k + 1}${b.pages.length > 1 ? ` (${b.pages.length} pages)` : b.pdf ? ' (PDF)' : ''}`,
+      make: async () => {
         const file = b.pdf
           ? b.pdf
           : b.pages.length > 1
@@ -121,17 +125,14 @@ export default function BillScanner() {
         const form = new FormData()
         form.append('file', file)
         form.append('hash', await fingerprint(b.originals))
-        res = await scanDocument(form)
-      } catch {
-        res = { ok: false, message: 'Could not send. Check the connection and try again.' }
-      }
-      setBills(all => all.map(x => (x.id === b.id ? { ...x, result: res.message, ok: res.ok } : x)))
-    }
-    setProgress('')
-    setBusy(false)
+        return form
+      },
+    })))
+    setBills(all => all.filter(x => !list.some(l => l.id === x.id)))
   }
+  const left = uploads.jobs.filter(j => j.stage === 'waiting' || j.stage === 'sending' || j.stage === 'reading').length
 
-  const lock = busy || !!crop || cropBusy
+  const lock = busy || !!crop || cropBusy || uploads.busy
 
   return (
     <div className="admin-card">
@@ -142,12 +143,22 @@ export default function BillScanner() {
       <input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden onChange={picked} />
       <input ref={gallery} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden onChange={picked} />
       <div className="btnrow" style={{ flexWrap: 'wrap' }}>
-        <button type="button" className="btn" disabled={lock || full} onClick={() => open(camera, null)}>📷 {waiting.length ? 'Next bill' : 'Take photo'}</button>
-        <button type="button" className="btn ghost" disabled={lock || full} onClick={() => open(gallery, null)}>📁 Choose files or photos</button>
+        <button type="button" className="btn" disabled={lock || full} onClick={() => open(camera, null)}><Camera size={17} strokeWidth={1.8} aria-hidden="true" style={{ verticalAlign: -3 }} /> {waiting.length ? 'Next bill' : 'Take photo'}</button>
+        <button type="button" className="btn ghost" disabled={lock || full} onClick={() => open(gallery, null)}><FolderOpen size={17} strokeWidth={1.8} aria-hidden="true" style={{ verticalAlign: -3 }} /> Choose files or photos</button>
       </div>
 
-      {bills.length ? (
+      {bills.length || uploads.jobs.length ? (
         <div className="scan-tray">
+          {uploads.jobs.map(j => (
+            <div key={j.id} className={`scan-item${j.stage === 'done' ? ' done' : j.stage === 'failed' ? ' bad' : ' busy'}`}>
+              {j.preview ? <img src={j.preview} alt={j.label} /> : <span className="scan-pdf">PDF</span>}
+              {j.stage === 'done' || j.stage === 'failed' ? (
+                <p className="cap scan-msg">{j.stage === 'done' ? <CircleCheck size={15} strokeWidth={1.8} aria-hidden="true" /> : <CircleAlert size={15} strokeWidth={1.8} aria-hidden="true" />} {j.message}</p>
+              ) : (
+                <p className="cap scan-msg"><Spinner size={14} /> {STAGE_TEXT[j.stage]}</p>
+              )}
+            </div>
+          ))}
           {bills.map((b, k) => (
             <div key={b.id} className={`scan-item${b.result === undefined ? '' : b.ok ? ' done' : ' bad'}`}>
               {b.pages[0] ? <img src={b.pages[0].preview} alt={`Bill ${k + 1}`} /> : <span className="scan-pdf">PDF</span>}
@@ -159,7 +170,7 @@ export default function BillScanner() {
                     ? <button type="button" className="btn ghost scan-add" disabled={lock} onClick={() => open(gallery, b.id)}>+ Page</button>
                     : null}
                 </>
-              ) : <p className="cap">{b.ok ? '✅' : '⚠️'} {b.result}</p>}
+              ) : <p className="cap">{b.result}</p>}
             </div>
           ))}
         </div>
@@ -167,8 +178,10 @@ export default function BillScanner() {
 
       {waiting.length ? (
         <button type="button" className="btn" disabled={lock} onClick={sendAll} style={{ marginTop: 12, width: '100%' }}>
-          Send {waiting.length} {waiting.length === 1 ? 'bill' : 'bills'}
+          {uploads.busy ? <><Spinner size={15} /> Uploading, {left} left…</> : `Send ${waiting.length} ${waiting.length === 1 ? 'bill' : 'bills'}`}
         </button>
+      ) : uploads.busy ? (
+        <button type="button" className="btn" disabled style={{ marginTop: 12, width: '100%' }}><Spinner size={15} /> Uploading, {left} left…</button>
       ) : null}
       {progress ? <p className="cap" style={{ margin: '10px 0 0' }}>{progress}</p> : null}
       {note ? <p className="cap" style={{ margin: '10px 0 0' }}>{note}</p> : null}

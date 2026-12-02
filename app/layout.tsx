@@ -6,6 +6,7 @@ import CrewNav from './_components/CrewNav'
 import { isComingSoon } from '@/lib/access'
 import { dictFor } from '@/lib/i18n'
 import ConnStatus from './_components/ConnStatus'
+import UploadCenter from './_components/UploadCenter'
 import EyeToggle, { EYE_INIT_SCRIPT } from './_components/EyeToggle'
 import { getPendingCount } from '@/lib/records'
 import { getCurrentUser } from '@/lib/auth'
@@ -41,6 +42,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" suppressHydrationWarning>
       <body>
         <script dangerouslySetInnerHTML={{ __html: EYE_INIT_SCRIPT }} />
+        <UploadCenter>
         <EyeToggle />
         <div className="app">
           {/* Desktop sidebar — hidden on phones (BottomNav takes over ≤768px). */}
@@ -55,6 +57,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {user.role === 'owner'
           ? <BottomNav user={access} />
           : <CrewNav t={dictFor(user.lang)} chatSoon={isComingSoon(access, '/chat')} />}
+        </UploadCenter>
       </body>
     </html>
   )

@@ -148,3 +148,25 @@ export async function posDays(from: string, to: string): Promise<PosDay[]> {
     payments: Object.fromEntries(Object.entries(d.payments).map(([k, v]) => [k, round(v)])),
   }))
 }
+
+// TEMPORARY (2 Dec 2026): which receipt fields exist, to find dine in / takeaway /
+// delivery. Field names only, plus the distinct values of order-type-like fields.
+export async function posFieldProbe(day: string) {
+  const token = await accessToken()
+  const res = await fetch(`${BASE}/resource/v2`, {
+    method: 'POST',
+    headers: { ...HEADERS, Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ resource_type: 'Transaction', scope: 'read', outlet: OUTLET, start_date: `${day} 00:00:00`, end_date: `${day} 23:59:59` }),
+  })
+  const body = await res.json().catch(() => ({}))
+  const rows = (body.result?.user_data ?? []) as Row[]
+  const keys = rows[0] ? Object.keys(rows[0]) : []
+  const typeLike = keys.filter(k => /type|order|din|take|deliver|table|service|mode|channel|source|platform/i.test(k))
+  const values: Record<string, Record<string, number>> = {}
+  for (const k of typeLike) {
+    values[k] = {}
+    for (const r of rows) { const v = String((r as any)[k] ?? '').slice(0, 30); values[k][v] = (values[k][v] ?? 0) + 1 }
+    if (Object.keys(values[k]).length > 15) values[k] = { '(many values)': rows.length }
+  }
+  return { status: body.status, rows: rows.length, keys, values }
+}

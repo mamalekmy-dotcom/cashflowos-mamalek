@@ -168,5 +168,24 @@ export async function posFieldProbe(day: string) {
     for (const r of rows) { const v = String((r as any)[k] ?? '').slice(0, 30); values[k][v] = (values[k][v] ?? 0) + 1 }
     if (Object.keys(values[k]).length > 15) values[k] = { '(many values)': rows.length }
   }
-  return { status: body.status, rows: rows.length, keys, values }
+  const tables: Record<string, number> = {}
+  for (const r of rows) { const v = String((r as any).TableID ?? ''); tables[v] = (tables[v] ?? 0) + 1 }
+  const top = Object.entries(tables).sort((x, y) => y[1] - x[1]).slice(0, 25)
+  const tRes = await fetch(`${BASE}/resource/v2`, {
+    method: 'POST', headers: { ...HEADERS, Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ resource_type: 'TableInfo', scope: 'read', outlet: OUTLET }),
+  })
+  const tBody = await tRes.json().catch(() => ({}))
+  const tRows = (tBody.result?.user_data ?? []) as Row[]
+  const oRes = await fetch(`${BASE}/resource/v2`, {
+    method: 'POST', headers: { ...HEADERS, Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ resource_type: 'TransactionOrder', scope: 'read', outlet: OUTLET, start_date: `${day} 00:00:00`, end_date: `${day} 23:59:59` }),
+  })
+  const oBody = await oRes.json().catch(() => ({}))
+  const oRows = (oBody.result?.user_data ?? []) as Row[]
+  return {
+    status: body.status, rows: rows.length, keys, values, topTables: top,
+    tableInfo: { status: tBody.status, error: tBody.error, keys: tRows[0] ? Object.keys(tRows[0]) : [], sample: tRows.slice(0, 40).map(t => Object.fromEntries(Object.entries(t as any).filter(([k]) => /id|name|type|area|section|group/i.test(k)))) },
+    orderKeys: oRows[0] ? Object.keys(oRows[0]) : [],
+  }
 }

@@ -40,16 +40,32 @@ export default async function Stock({ searchParams }: { searchParams: Promise<{ 
   }
   const monthName = new Date(Date.UTC(year, mon - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
-  const [{ data: list }, { data: counted }, { data: daily }] = await Promise.all([
+  const monthEnd = `${month}-${pad(new Date(Date.UTC(year, mon, 0)).getUTCDate())}`
+  const [{ data: list }, { data: counted }, { data: daily }, { data: monthBills }] = await Promise.all([
     supabase.from('stock_items').select('id, area, section, name, uom, unit_price, added_by, aliases, pack_size').order('sort_order').order('id'),
     supabase.from('stock_counts').select('item, uom, unit_price, closing_qty, opening_amount, bought_amount, closing_amount').eq('month', month).order('id'),
     day
       ? supabase.from('stock_daily').select('stock_date, item, qty, amount').gte('stock_date', `${month}-01`).lte('stock_date', day)
       : Promise.resolve({ data: [] }),
+    // Bills recorded this month, straight from the app, so a bill shows the moment it's
+    // recorded instead of after the 9am stock-sheet import.
+    supabase.from('stock_daily').select('item, amount').gte('stock_date', `${month}-01`).lte('stock_date', monthEnd),
   ])
   const items = (list ?? []) as Item[]
-  const counts = (counted ?? []) as Count[]
+  const counts = [...((counted ?? []) as Count[])]
   const days = (daily ?? []) as Daily[]
+  // Bought = the sheet's figure, or the app's recorded bills if those are higher (the
+  // sheet import runs once a morning). Items with bills but no sheet row yet still show.
+  const billed = new Map<string, number>()
+  for (const b of (monthBills ?? []) as { item: string; amount: number }[]) billed.set(keyOf(b.item), (billed.get(keyOf(b.item)) ?? 0) + Number(b.amount))
+  for (const [key, amount] of billed) {
+    const at = counts.findIndex(c => keyOf(c.item) === key)
+    if (at >= 0) counts[at] = { ...counts[at], bought_amount: Math.max(Number(counts[at].bought_amount), Math.round(amount * 100) / 100) }
+    else {
+      const it = items.find(i => keyOf(i.name) === key)
+      counts.push({ item: it?.name ?? key, uom: it?.uom ?? null, unit_price: Number(it?.unit_price ?? 0), closing_qty: 0, opening_amount: 0, bought_amount: Math.round(amount * 100) / 100, closing_amount: 0 })
+    }
+  }
 
   // The workbook's spelling changed during the year, so old names point at today's item.
   const aliases = new Map(items.flatMap(i => (i.aliases ?? []).map(a => [keyOf(a), keyOf(i.name)] as const)))

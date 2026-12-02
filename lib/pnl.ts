@@ -73,7 +73,22 @@ export async function pnlFor(month: string, today: string) {
   const totalSales = r2(netSales + serviceCharge) // Eric: service charge counts as sales
 
   // ---- COGS: opening + purchase − closing. Purchase split by stock section.
-  const cogsRows = (stock ?? []).filter((r: any) => inCogs(r.section, r.item))
+  // The sheet import runs once a morning (and skips a month that doesn't add up), so bills
+  // recorded in the app count straight away: an item's bought = the larger of the two.
+  const [{ data: appBills }, { data: itemList }] = await Promise.all([
+    supabase.from('stock_daily').select('item, amount').gte('stock_date', from).lte('stock_date', to),
+    supabase.from('stock_items').select('name, section'),
+  ])
+  const k = (n: string) => String(n).trim().replace(/\s+/g, ' ').toUpperCase()
+  const liveBought = new Map<string, number>()
+  for (const r of (appBills ?? []) as any[]) liveBought.set(k(r.item), (liveBought.get(k(r.item)) ?? 0) + (Number(r.amount) || 0))
+  const stockRows: any[] = ((stock ?? []) as any[]).map(r => ({ ...r, bought_amount: Math.max(Number(r.bought_amount) || 0, liveBought.get(k(r.item)) ?? 0) }))
+  for (const [key, amount] of liveBought) {
+    if (stockRows.some(r => k(r.item) === key)) continue
+    const it = ((itemList ?? []) as any[]).find(i => k(i.name) === key)
+    stockRows.push({ section: it?.section ?? 'Other', item: it?.name ?? key, opening_amount: 0, bought_amount: amount, closing_amount: 0 })
+  }
+  const cogsRows = stockRows.filter((r: any) => inCogs(r.section, r.item))
   const bySectionMap = new Map<string, number>()
   for (const r of cogsRows as any[]) bySectionMap.set(r.section || 'Other', (bySectionMap.get(r.section || 'Other') ?? 0) + (Number(r.bought_amount) || 0))
   const bySection = [...bySectionMap].map(([section, amount]) => ({ section, amount: r2(amount) })).filter(s => s.amount).sort((a, b) => b.amount - a.amount)
@@ -125,7 +140,7 @@ export async function pnlFor(month: string, today: string) {
       return { id: c.id, name: c.name, amount: r2((k ?? 0) + b + (carry?.amount ?? 0)), keyed: k, billed: b, copiedFrom: carry ? monthLabel(carry.from) : null, estimate: null, link: c.link, carry: c.carry }
     })
     if (key === 'operating') {
-      const supplies = (stock ?? []).filter((r: any) => !inCogs(r.section, r.item)).reduce((s, r: any) => s + (Number(r.bought_amount) || 0), 0)
+      const supplies = stockRows.filter((r: any) => !inCogs(r.section, r.item)).reduce((s, r: any) => s + (Number(r.bought_amount) || 0), 0)
       if (supplies) out.push({ id: null, name: 'Kitchen supplies (stock sheet OTHERS)', amount: r2(supplies), keyed: null, billed: 0, copiedFrom: null, estimate: null, link: null, carry: false })
     }
     if (key === 'other') {

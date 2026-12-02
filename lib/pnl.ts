@@ -120,7 +120,8 @@ export async function pnlFor(month: string, today: string) {
         const isKeyed = c.link === 'labour' ? f.keyedLabour != null : f.keyedRent != null
         return { id: c.id, name: c.name, amount, keyed: isKeyed ? amount : null, billed: 0, copiedFrom: null, estimate: f.estimatedFrom ? `estimate from ${f.estimatedFrom}` : null, link: c.link, carry: c.carry }
       }
-      const carry = c.carry && k == null && !b ? copied(c.id) : null
+      // Months copied from TMS are complete as they are: blank there means nothing was spent.
+      const carry = c.carry && k == null && !b && pm?.source !== 'tms' ? copied(c.id) : null
       return { id: c.id, name: c.name, amount: r2((k ?? 0) + b + (carry?.amount ?? 0)), keyed: k, billed: b, copiedFrom: carry ? monthLabel(carry.from) : null, estimate: null, link: c.link, carry: c.carry }
     })
     if (key === 'operating') {

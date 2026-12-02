@@ -8,9 +8,31 @@ import { sendWithButtons, editMessageReplyMarkup, type InlineKeyboard } from './
 
 export type Category = { id: number; name: string; sort: number }
 
+// The Management Report lines a bill can be filed to (hidden ones left out).
 export async function categories(): Promise<Category[]> {
-  const { data } = await supabase.from('expense_categories').select('id, name, sort').order('sort').order('name')
+  const { data } = await supabase.from('expense_categories').select('id, name, sort').eq('active', true).order('sort').order('name')
   return (data ?? []) as Category[]
+}
+
+// ---- Habits (Eric, 2 Dec 2026): after one tap, a supplier's next bills file themselves.
+const merchantKey = (name: string) =>
+  name.toUpperCase().replace(/^NO NAME:\s*/, '').replace(/\b(SDN|BHD|ENTERPRISE|TRADING|MARKETING|M|S\/B)\b/g, ' ').replace(/[^A-Z0-9]+/g, ' ').trim()
+
+export async function habitFor(merchant: string | null | undefined): Promise<string | null> {
+  const key = merchantKey(merchant ?? '')
+  if (key.length < 3) return null
+  const { data } = await supabase.from('expense_habits').select('category').eq('merchant', key).maybeSingle()
+  if (!data) return null
+  // Only a line that still exists on the report.
+  const { data: line } = await supabase.from('expense_categories').select('name').ilike('name', data.category).eq('active', true).maybeSingle()
+  return line?.name ?? null
+}
+
+export async function rememberHabit(merchant: string | null | undefined, category: string): Promise<void> {
+  const key = merchantKey(merchant ?? '')
+  if (key.length < 3 || !category) return
+  const { data } = await supabase.from('expense_habits').select('taps, category').eq('merchant', key).maybeSingle()
+  await supabase.from('expense_habits').upsert({ merchant: key, category, taps: data && data.category === category ? Number(data.taps) + 1 : 1, updated_at: new Date().toISOString() })
 }
 
 // A category typed on Telegram or on the page. Same name in any case is the same one.
@@ -48,6 +70,17 @@ export const typedFor = (text: string): { kind: 'expense' | 'bill'; id: number }
 export async function proposeExpense(args: { payload: any; chatId: number; text: string }): Promise<number | null> {
   const row = await propose({ agentKey: 'expense', idempotencyKey: args.payload.idempotencyKey, payload: args.payload })
   if (!row) return null
+  // A supplier seen before: file to the same line straight away, and say so.
+  const usual = await habitFor(args.payload.merchant)
+  if (usual) {
+    const res = await fileWithCategory(row.id, usual, null)
+    const { sendMessage } = await import('./telegram')
+    await sendMessage(args.chatId, `${args.text}
+
+📂 Filed to <b>${usual}</b> (same as this supplier's last bill). ${res}
+Wrong line? Change it on the Management Report.`)
+    return row.id
+  }
   const cats = await categories()
   const messageId = await sendWithButtons(args.chatId, `${args.text}\n\nWhich expense is it? Tapping one files it.`, categoryKeyboard('xc', row.id, cats))
   if (messageId != null) await attachNotify(row.id, args.chatId, messageId)
@@ -60,6 +93,8 @@ export async function fileWithCategory(actionId: number, category: string, appro
     .eq('id', actionId).eq('agent_key', 'expense').eq('status', 'proposed').maybeSingle()
   if (!row) return 'Already handled.'
   const payload = { ...row.payload, category, expense: category }
+  // A person's tap teaches the habit; an automatic filing doesn't.
+  if (approverId != null) await rememberHabit(row.payload?.merchant, category)
   await supabase.from('agent_actions').update({ payload }).eq('id', actionId).eq('status', 'proposed')
   const claimed = await claim(actionId, approverId, 'executing')
   if (!claimed) return 'Already handled.'

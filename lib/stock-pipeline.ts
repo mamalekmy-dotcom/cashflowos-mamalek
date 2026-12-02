@@ -10,7 +10,7 @@ import {
 } from './stock-logic'
 import { sheetContext, addAlias, addSupplierColumn, setPrice, writeReceipt, removeReceipt, stockConfigured } from './stock-sheet'
 import { lockedReason } from './bill-safety'
-import { categories, categoryKeyboard } from './expenses'
+import { categories, categoryKeyboard, habitFor, rememberHabit } from './expenses'
 import { alertIfAiDown } from './notify'
 import { billToDrive, dropFromDrive } from './invoice-drive'
 import { fixInvoice, normalTop, pastBills, usualItemFor } from './habits'
@@ -214,6 +214,11 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
 
   // Lines that aren't stock go to the Management Report, so they need a category first.
   const others = lines.filter(l => l.item === NOT_STOCK)
+  // Others lines from a supplier seen before go to the same report line, no question.
+  if (others.length && !draft.expense) {
+    const usual = await habitFor(bill.supplier).catch(() => null)
+    if (usual) draft.expense = usual
+  }
   if (others.length && !draft.expense) {
     const id = draftId ?? (await saveDraft(draft))
     if (id) await askExpense(id, draft, others)
@@ -585,6 +590,7 @@ export async function answerStockCategory(id: number, name: string): Promise<{ t
   const row = await loadDraft(id)
   if (!row || row.agent_key !== 'stock-draft') return { toast: 'Already handled.' }
   const draft = { ...(row.payload as Draft), expense: name }
+  await rememberHabit(draft.bill.supplier, name).catch(() => {})
   await supabase.from('agent_actions').update({ payload: draft }).eq('id', id).eq('status', 'proposed')
   await advance(draft, id)
   return { toast: `Saved as ${name}.` }

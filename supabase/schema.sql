@@ -706,3 +706,72 @@ create table if not exists roster_weeks (
 alter table roster_weeks enable row level security;
 -- Editing a shift's times keeps past days on an archived copy "F1@2026-12-02".
 alter table shift_types add column if not exists archived boolean not null default false;
+-- Management Report v2 (2 Dec 2026): TMS-style groups, editable lines, bill habits.
+alter table expense_categories add column if not exists grp text not null default 'operating';
+alter table expense_categories add column if not exists active boolean not null default true;
+alter table expense_categories add column if not exists carry boolean not null default false;
+alter table expense_categories add column if not exists link text;  -- 'labour' | 'rent': value lives in monthly_costs
+
+-- Unused names get the TMS wording (bills match categories by name; these have none).
+update expense_categories set name = 'Electricity', grp = 'utilities', sort = 320 where name = 'Utilities';
+update expense_categories set name = 'WiFi / Internet', grp = 'utilities', carry = true, sort = 330 where name = 'WiFi Internet';
+update expense_categories set name = 'Season pass parking', grp = 'rental', carry = true, sort = 230 where name = 'Season Pass';
+update expense_categories set name = 'Bank charges', grp = 'operating', sort = 500 where name = 'Bank Merchant Charges';
+update expense_categories set name = 'Accounting fee', grp = 'professional', carry = true, sort = 700 where name = 'Accounting Fee';
+update expense_categories set grp = 'rental', carry = true, sort = 220 where name = 'Dishwasher Rental';
+update expense_categories set grp = 'operating', carry = true, sort = 590 where name = 'Pest Control';
+update expense_categories set grp = 'operating', carry = true, sort = 610 where name = 'Bukku Accounting';
+update expense_categories set grp = 'operating', sort = 620 where name = 'AI Subscription';
+update expense_categories set grp = 'operating', carry = true, sort = 630 where name = 'Queueing System (Oneway SMS)';
+update expense_categories set grp = 'marketing', sort = 400 where name = 'Marketing Agency / Ads';
+update expense_categories set grp = 'operating', sort = 560 where name = 'Repair & Maintenance';
+update expense_categories set grp = 'operating', sort = 640 where name = 'Machinery';
+update expense_categories set grp = 'operating', sort = 650 where name = 'Vehicle Maintenance';
+update expense_categories set grp = 'operating', sort = 570 where name = 'Cleaning & Supplies';
+update expense_categories set grp = 'operating', sort = 520 where name = 'Transportation';
+update expense_categories set grp = 'labour', sort = 150 where name = 'Training Expenses';
+update expense_categories set grp = 'other', sort = 990 where name = 'Others';
+
+insert into expense_categories (name, grp, sort, carry, link) values
+  ('Salaries & wages', 'labour', 100, false, 'labour'),
+  ('Performance bonus', 'labour', 110, false, null),
+  ('Staff meal / allowance', 'labour', 120, false, null),
+  ('Staff hostel', 'labour', 130, true, null),
+  ('Foreign worker levy', 'labour', 140, false, null),
+  ('Recruitment expenses', 'labour', 160, false, null),
+  ('Premise rental', 'rental', 200, true, 'rent'),
+  ('Water', 'utilities', 310, false, null),
+  ('Printing & signage', 'marketing', 410, false, null),
+  ('Delivery platform commission', 'operating', 510, false, null),
+  ('Petrol', 'operating', 530, false, null),
+  ('Entertainment', 'operating', 540, false, null),
+  ('POS system / software', 'operating', 600, true, null),
+  ('License / permit', 'operating', 660, false, null),
+  ('Insurance', 'operating', 670, false, null),
+  ('Audit fee', 'professional', 710, false, null),
+  ('Tax agent fee', 'professional', 720, false, null),
+  ('Company secretary fee', 'professional', 730, false, null)
+on conflict (name) do nothing;
+
+-- A supplier's usual line: after one tap, their next bills file themselves.
+create table if not exists expense_habits (
+  merchant   text primary key,          -- normalised name
+  category   text not null,
+  taps       integer not null default 1,
+  updated_at timestamptz not null default now()
+);
+alter table expense_habits enable row level security;
+
+-- A month's sales and COGS keyed in (TMS months, or Grab delivery / refunds on top of POS).
+create table if not exists pnl_month (
+  month          text primary key,
+  gross_sales    numeric, discount numeric, voids numeric, refund numeric,
+  dine_in        numeric, dine_out numeric, delivery numeric,
+  service_charge numeric, sst numeric, pax integer,
+  opening_stock  numeric, purchase numeric, closing_stock numeric,
+  source         text not null default 'manual',
+  updated_by     bigint references app_users(id) on delete set null,
+  updated_at     timestamptz not null default now()
+);
+alter table pnl_month enable row level security;
+

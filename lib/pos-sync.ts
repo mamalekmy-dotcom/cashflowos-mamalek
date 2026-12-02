@@ -30,6 +30,13 @@ export async function syncPosDays(from: string, to: string): Promise<{ written: 
       sale_date: d.date,
       // Matches the X Reading net sales: before discounts, without tax and rounding.
       net_sales: round(d.grand_total - d.tax + d.discount - d.rounding),
+      // Dine in vs takeaway, by the share of items marked takeaway (GeniusPOS IsToGo).
+      // GrabFood doesn't go through the POS: delivery is keyed in on the monthly form.
+      ...(() => {
+        const net = round(d.grand_total - d.tax + d.discount - d.rounding)
+        const togo = d.item_value > 0 ? round(net * (d.togo_value / d.item_value)) : 0
+        return { to_go: togo, dine_in: round(net - togo) }
+      })(),
       service_charge: d.service_charge,
       sst: d.sst,
       discount: d.discount,

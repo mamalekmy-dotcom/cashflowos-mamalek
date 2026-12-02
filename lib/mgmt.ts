@@ -86,6 +86,7 @@ const FIRST_MONTH = '2026-01'
 // Every month of the year so far, written to the Google Sheet. Run each morning.
 export async function pushMgmtSheet(today: string) {
   const { writeMgmtSheet } = await import('./stock-sheet')
+  const { pnlFor } = await import('./pnl')
   const months: string[] = []
   for (let m = FIRST_MONTH; m <= today.slice(0, 7);) {
     months.push(m)
@@ -93,28 +94,34 @@ export async function pushMgmtSheet(today: string) {
     m = new Date(Date.UTC(y, mm, 1)).toISOString().slice(0, 7)
   }
   const r2 = (n: number) => Math.round(n * 100) / 100
-  const pct = (n: number, of: number) => (of ? `${((n / of) * 100).toFixed(1)}%` : '')
-  const summary: (string | number)[][] = [['Month', 'Nett sales', 'COGS', 'Gross profit', 'Expenses', 'Net profit', 'Profit %', 'Source']]
+  const pct = (n: number | null, of: number) => (n != null && of ? `${((Math.abs(n) / of) * 100).toFixed(1)}%` : '')
+  // Same layout as the app's Management Report (lib/pnl.ts), one tab a month.
+  const summary: (string | number)[][] = [['Month', 'Sales (incl. service charge)', 'COGS', 'Gross profit', 'Expenses', 'Net profit', 'Profit %', 'FLR %']]
   const tabs: { month: string; rows: (string | number)[][] }[] = []
   for (const month of months) {
-    const r = await mgmtFor(month, today)
-    const gross = r.netSales - r.cogs
-    summary.push([month, r2(r.netSales), r2(r.cogs), r2(gross), r2(r.expenses), r2(r.profit), pct(r.profit, r.netSales),
-      r.source === 'tms' ? 'TMS report' : r.running ? `App, ${r.daysSoFar} days so far` : 'App'])
-    tabs.push({
-      month,
-      rows: [
-        ['Line', 'RM', '% of nett sales'],
-        ['Nett sales', r2(r.netSales), '100%'],
-        ['COGS', r2(r.cogs), pct(r.cogs, r.netSales)],
-        ['Gross profit', r2(gross), pct(gross, r.netSales)],
-        ...r.lines.filter(l => Math.abs(l.amount) >= 0.005).map(l => [l.label, r2(l.amount), pct(l.amount, r.netSales)]),
-        ['Total expenses', r2(r.expenses), pct(r.expenses, r.netSales)],
-        [r.profit >= 0 ? 'Net profit' : 'Net loss', r2(r.profit), pct(r.profit, r.netSales)],
-        ...(r.bills.length ? [['', '', ''], ['Bills', '', 'Category'],
-          ...r.bills.sort((a, b) => a.day.localeCompare(b.day)).map(b => [`${b.day} ${b.title}`, r2(b.amount), b.expense || ''])] : []),
-      ],
-    })
+    const p = await pnlFor(month, today)
+    const base = p.sales.totalSales
+    summary.push([month, r2(base), r2(p.cogs.cogs), r2(p.grossProfit), r2(p.expenses), r2(p.netProfit), pct(p.netProfit, base), p.flr != null ? `${p.flr.toFixed(1)}%` : ''])
+    const row = (label: string, v: number | null, plain = false): (string | number)[] => [label, v == null ? '' : r2(v), plain ? '' : pct(v, base)]
+    const rows: (string | number)[][] = [
+      ['Line', 'RM', '% of sales'],
+      row('SALES (incl. service charge)', base),
+      row('   Gross sales', p.sales.gross), row('      Discount', -p.sales.discount), row('      Void', -p.sales.voids), row('      Refund', -p.sales.refund),
+      row('   Net sales', p.sales.netSales), row('      Dine in', p.sales.dineIn), row('      Dine out (takeaway)', p.sales.dineOut), row('      Delivery (GrabFood)', p.sales.delivery),
+      row('   Service charge 10%', p.sales.serviceCharge), row('   SST 6% (not sales)', p.sales.sst, true),
+      row('COGS (food cost)', p.cogs.cogs), row('   Opening stock', p.cogs.opening), row('   Purchase', p.cogs.purchase),
+      ...p.cogs.bySection.map(s => row(`      ${s.section}`, s.amount)),
+      row('   Closing stock', p.cogs.closing == null ? null : -p.cogs.closing),
+      row('GROSS PROFIT', p.grossProfit),
+    ]
+    for (const g of p.groups) {
+      if (!g.lines.length) continue
+      rows.push(row(g.label.toUpperCase(), g.total))
+      for (const l of g.lines) if (l.amount) rows.push(row(`   ${l.name}${l.copiedFrom ? ` (copied from ${l.copiedFrom})` : ''}`, l.amount))
+    }
+    rows.push(row('TOTAL EXPENSES', p.expenses), row('NET PROFIT BEFORE TAX', p.netProfit), ['FLR % (COGS + salaries + premise rent)', p.flr != null ? `${p.flr.toFixed(1)}%` : '', ''])
+    if (p.bills.length) rows.push(['', '', ''], ['Bills', 'RM', 'Line'], ...[...p.bills].sort((a, b) => a.day.localeCompare(b.day)).map(b => [`${b.day} ${b.title}`, r2(b.amount), b.expense || '']))
+    tabs.push({ month, rows })
   }
   return writeMgmtSheet({ summary, months: tabs })
 }

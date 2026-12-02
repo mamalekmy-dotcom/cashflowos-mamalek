@@ -61,6 +61,8 @@ export type PosDay = {
   pay_in: number
   pay_out: number
   payments: Record<string, number>
+  item_value: number // every item before discounts, for the dine in / takeaway split
+  togo_value: number // items marked takeaway (IsToGo)
 }
 
 // One summary per trading day between from and to (YYYY-MM-DD, inclusive).
@@ -70,7 +72,7 @@ export async function posDays(from: string, to: string): Promise<PosDay[]> {
     resource(token, 'Transaction', ['idTransaction', 'ReceiptDateEnd', 'ReceiptGrandTotal', 'Rounding', 'DiscountOnReceiptAmt', 'DiscountOnItemAmt', 'NoOfPax', 'Voided'], from, to),
     resource(token, 'TransactionPayment', ['TransactionID', 'PaymentTypeID', 'PaymentAmountWorth'], from, to),
     resource(token, 'TransactionTax', ['TransactionID', 'TaxID', 'TaxAmount'], from, to),
-    resource(token, 'TransactionOrder', ['TransactionID', 'Quantity', 'TransPrice', 'Cost', 'Voided'], from, to),
+    resource(token, 'TransactionOrder', ['TransactionID', 'Quantity', 'TransPrice', 'Cost', 'Voided', 'IsToGo'], from, to),
     resource(token, 'PaymentType', ['idPaymentType', 'PaymentName']),
     resource(token, 'PayInOut', ['Amount', 'Date'], from, to),
     resource(token, 'TaxInfo', ['idTaxInfo', 'TaxName', 'TaxAmt']),
@@ -88,7 +90,7 @@ export async function posDays(from: string, to: string): Promise<PosDay[]> {
   const dayOf = new Map<string, string>()
   const voidedBill = new Set<string>()
   const day = (date: string) => {
-    if (!days.has(date)) days.set(date, { date, receipts: 0, pax: 0, grand_total: 0, tax: 0, service_charge: 0, sst: 0, rounding: 0, discount: 0, void_amount: 0, cost: 0, pay_in: 0, pay_out: 0, payments: {} })
+    if (!days.has(date)) days.set(date, { date, receipts: 0, pax: 0, grand_total: 0, tax: 0, service_charge: 0, sst: 0, rounding: 0, discount: 0, void_amount: 0, cost: 0, pay_in: 0, pay_out: 0, payments: {}, item_value: 0, togo_value: 0 })
     return days.get(date) as PosDay
   }
 
@@ -131,7 +133,12 @@ export async function posDays(from: string, to: string): Promise<PosDay[]> {
     const date = dayOf.get(id)
     if (!date || voidedBill.has(id)) continue
     if (o.Voided !== '0') day(date).void_amount += n(o.TransPrice) * n(o.Quantity)
-    else day(date).cost += n(o.Cost) * n(o.Quantity)
+    else {
+      const d = day(date)
+      d.cost += n(o.Cost) * n(o.Quantity)
+      d.item_value += n(o.TransPrice) * n(o.Quantity)
+      if (String(o.IsToGo ?? '0') !== '0') d.togo_value += n(o.TransPrice) * n(o.Quantity)
+    }
   }
   for (const c of cash) {
     const date = String(c.Date ?? '').slice(0, 10)
@@ -149,43 +156,3 @@ export async function posDays(from: string, to: string): Promise<PosDay[]> {
   }))
 }
 
-// TEMPORARY (2 Dec 2026): which receipt fields exist, to find dine in / takeaway /
-// delivery. Field names only, plus the distinct values of order-type-like fields.
-export async function posFieldProbe(day: string) {
-  const token = await accessToken()
-  const res = await fetch(`${BASE}/resource/v2`, {
-    method: 'POST',
-    headers: { ...HEADERS, Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ resource_type: 'Transaction', scope: 'read', outlet: OUTLET, start_date: `${day} 00:00:00`, end_date: `${day} 23:59:59` }),
-  })
-  const body = await res.json().catch(() => ({}))
-  const rows = (body.result?.user_data ?? []) as Row[]
-  const keys = rows[0] ? Object.keys(rows[0]) : []
-  const typeLike = keys.filter(k => /type|order|din|take|deliver|table|service|mode|channel|source|platform/i.test(k))
-  const values: Record<string, Record<string, number>> = {}
-  for (const k of typeLike) {
-    values[k] = {}
-    for (const r of rows) { const v = String((r as any)[k] ?? '').slice(0, 30); values[k][v] = (values[k][v] ?? 0) + 1 }
-    if (Object.keys(values[k]).length > 15) values[k] = { '(many values)': rows.length }
-  }
-  const tables: Record<string, number> = {}
-  for (const r of rows) { const v = String((r as any).TableID ?? ''); tables[v] = (tables[v] ?? 0) + 1 }
-  const top = Object.entries(tables).sort((x, y) => y[1] - x[1]).slice(0, 25)
-  const tRes = await fetch(`${BASE}/resource/v2`, {
-    method: 'POST', headers: { ...HEADERS, Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ resource_type: 'TableInfo', scope: 'read', outlet: OUTLET }),
-  })
-  const tBody = await tRes.json().catch(() => ({}))
-  const tRows = (tBody.result?.user_data ?? []) as Row[]
-  const oRes = await fetch(`${BASE}/resource/v2`, {
-    method: 'POST', headers: { ...HEADERS, Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ resource_type: 'TransactionOrder', scope: 'read', outlet: OUTLET, start_date: `${day} 00:00:00`, end_date: `${day} 23:59:59` }),
-  })
-  const oBody = await oRes.json().catch(() => ({}))
-  const oRows = (oBody.result?.user_data ?? []) as Row[]
-  return {
-    status: body.status, rows: rows.length, keys, values, topTables: top,
-    tableInfo: { status: tBody.status, error: tBody.error, keys: tRows[0] ? Object.keys(tRows[0]) : [], sample: tRows.slice(0, 40).map(t => Object.fromEntries(Object.entries(t as any).filter(([k]) => /id|name|type|area|section|group/i.test(k)))) },
-    orderKeys: oRows[0] ? Object.keys(oRows[0]) : [],
-  }
-}

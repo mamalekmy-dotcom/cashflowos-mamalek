@@ -25,7 +25,13 @@ const value = (v: Cell): unknown => {
   }
   return v
 }
-const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+// Pasted cells can arrive as text like "RM1,234.56": read those as numbers too.
+const num = (v: unknown) => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0
+  if (typeof v !== 'string') return 0
+  const t = v.replace(/RM|,|\s/gi, '')
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : 0
+}
 const round = (n: number) => Math.round(n * 100) / 100
 const label = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim()
 
@@ -73,7 +79,9 @@ function readStock(sheet: ExcelJS.Worksheet, month: string): { rows: StockRow[];
     if (!name || total) return
     const cell = (c: number) => value(row.getCell(c).value)
     if (name.toUpperCase() === 'TOTAL') {
-      const formula = (row.getCell(COL.closeAmt).value as { formula?: string } | null)?.formula ?? ''
+      // Closing TOTAL may be pasted as a value; then use the opening TOTAL's SUM range.
+      const f = (c: number) => (row.getCell(c).value as { formula?: string } | null)?.formula ?? ''
+      const formula = f(COL.closeAmt) || f(COL.openAmt)
       const range = /SUM\([A-Z]+(\d+):[A-Z]+(\d+)\)/.exec(formula)
       total = { opening: num(cell(COL.openAmt)), bought: num(cell(COL.buyAmt)), closing: num(cell(COL.closeAmt)), from: Number(range?.[1] ?? 0), to: Number(range?.[2] ?? 0) }
       return

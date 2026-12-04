@@ -26,7 +26,12 @@ const value = v => {
   }
   return v
 }
-const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+const num = v => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0
+  if (typeof v !== 'string') return 0
+  const t = v.replace(/RM|,|\s/gi, '')
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : 0
+}
 const round = n => Math.round(n * 100) / 100
 const label = v => String(v ?? '').replace(/\s+/g, ' ').trim()
 
@@ -94,7 +99,7 @@ function readStock(sheet, month) {
     const name = label(value(row.getCell(1).value))
     if (!name || total) return
     if (name.toUpperCase() === 'TOTAL') {
-      const range = /SUM\([A-Z]+(\d+):[A-Z]+(\d+)\)/.exec(row.getCell(COL.closeAmt).value?.formula ?? '')
+      const range = /SUM\([A-Z]+(\d+):[A-Z]+(\d+)\)/.exec(row.getCell(COL.closeAmt).value?.formula || row.getCell(COL.openAmt).value?.formula || '')
       total = {
         opening: num(value(row.getCell(COL.openAmt).value)), bought: num(value(row.getCell(COL.buyAmt).value)), closing: num(value(row.getCell(COL.closeAmt).value)),
         from: Number(range?.[1] ?? 0), to: Number(range?.[2] ?? 0),

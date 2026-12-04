@@ -46,13 +46,16 @@ export default async function MyLeave() {
   for (const r of myReqs) if (r.status === 'approved' || r.status === 'pending') for (const d of datesBetween(r.start, r.end)) myDays[d] = r.status
   // Waiting for approval + approval history: every request of mine this year and next,
   // any status, with who decided and when.
-  const [{ data: all }, { data: types }] = await Promise.all([
-    supabase.from('hr_leave_requests').select('id, leave_type, start_date, end_date, days, status, reason, created_at, decided_by, decided_at, decision_note')
+  const [{ data: all }, { data: types }, { data: adjRows }] = await Promise.all([
+    supabase.from('hr_leave_requests').select('id, leave_type, start_date, end_date, days, status, reason, created_at, created_by, decided_by, decided_at, decision_note')
       .eq('person_id', me.id).gte('end_date', `${year}-01-01`).order('start_date', { ascending: false }),
     supabase.from('hr_leave_types').select('code, name'),
+    // Days the owner added or took away (with the reason), shown so nothing changes silently.
+    supabase.from('hr_leave_ledger').select('id, leave_type, delta, note, created_at, created_by').eq('person_id', me.id).eq('year', year).eq('kind', 'adjustment').order('created_at', { ascending: false }),
   ])
   const rows = (all ?? []) as any[]
-  const deciders = [...new Set(rows.map(r => r.decided_by).filter(Boolean))]
+  const adjustments = (adjRows ?? []) as any[]
+  const deciders = [...new Set([...rows.map(r => r.decided_by), ...rows.map(r => r.created_by), ...adjustments.map(a => a.created_by)].filter(Boolean))]
   const { data: us } = deciders.length ? await supabase.from('app_users').select('id, name').in('id', deciders) : { data: [] }
   const who: Record<number, string> = Object.fromEntries(((us ?? []) as any[]).map(u => [u.id, String(u.name).split(' ')[0]]))
   const tn: Record<string, string> = Object.fromEntries(((types ?? []) as any[]).map(x => [x.code, x.name]))
@@ -92,11 +95,26 @@ export default async function MyLeave() {
               {String(r.reason ?? '').startsWith('Imported') ? t['leave.fromTracker']
                 : `${t[`leave.${r.status}` as Key] ?? r.status}${r.decided_by && who[r.decided_by] ? ` ${t['leave.by']} ${who[r.decided_by]}` : ''}${r.decided_at ? ` · ${dayLabel(String(r.decided_at).slice(0, 10), user.lang)}` : ''}`}
             </span>
-            {r.decision_note ? <span className="cap" style={{ display: 'block' }}>“{r.decision_note}”</span> : null}
+            {r.created_by && r.created_by !== user.id && who[r.created_by] ? <span className="cap" style={{ display: 'block' }}>{t['leave.addedBy']} {who[r.created_by]}</span> : null}
+            {r.decision_note && r.decision_note !== 'Added by the owner' ? <span className="cap" style={{ display: 'block' }}>“{r.decision_note}”</span> : null}
           </span>
           <span className={`pill ${PILL[r.status] ?? ''}`}>{t[`leave.${r.status}` as Key] ?? r.status}</span>
         </div>
       )) : <p className="cap">{t['leave.none']}</p>}
+
+      {adjustments.length ? (
+        <>
+          <p className="rowlabel" style={{ margin: '18px 0 8px' }}>{t['leave.adjustTitle']}</p>
+          {adjustments.map(a => (
+            <div key={a.id} className="sb-card team-row">
+              <span style={{ flex: 1 }}>
+                <span className="doc-title" style={{ display: 'block' }}>{Number(a.delta) > 0 ? '+' : ''}{Number(a.delta)} {t['leave.days']} · {typeName(a.leave_type)}</span>
+                <span className="cap">{a.note}{a.created_by && who[a.created_by] ? ` · ${t['leave.by']} ${who[a.created_by]}` : ''} · {dayLabel(String(a.created_at).slice(0, 10), user.lang)}</span>
+              </span>
+            </div>
+          ))}
+        </>
+      ) : null}
     </div>
   )
 }

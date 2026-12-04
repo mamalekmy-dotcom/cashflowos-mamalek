@@ -88,9 +88,9 @@ async function CalendarTab({ month, today, typeNames, live, ppl }: {
   const { days } = await monthCalendar(month)
   const cells: CalCell[] = days.map(d => ({
     date: d.date, clash: d.clash,
-    foh: d.byDept.FOH.map(e => ({ name: e.name, status: e.status, type: e.type })),
-    boh: d.byDept.BOH.map(e => ({ name: e.name, status: e.status, type: e.type })),
-    other: d.byDept.Other.map(e => ({ name: e.name, status: e.status, type: e.type })),
+    foh: d.byDept.FOH.map(e => ({ name: e.name, status: e.status, type: e.type, personId: e.personId, reqId: e.reqId })),
+    boh: d.byDept.BOH.map(e => ({ name: e.name, status: e.status, type: e.type, personId: e.personId, reqId: e.reqId })),
+    other: d.byDept.Other.map(e => ({ name: e.name, status: e.status, type: e.type, personId: e.personId, reqId: e.reqId })),
   }))
   // Clashes coming up (next 60 days), whatever month is shown.
   const ahead = live.filter(r => r.end >= today && r.start <= addDays(today, 60))
@@ -110,7 +110,7 @@ async function CalendarTab({ month, today, typeNames, live, ppl }: {
         <strong>{monthName(month)}</strong>
         <Link className="btn ghost" href={`/hr?tab=calendar&m=${ymShift(month, 1)}`}>›</Link>
       </div>
-      <LeaveCalendar cells={cells} today={today} typeNames={typeNames} />
+      <LeaveCalendar cells={cells} today={today} typeNames={typeNames} people={ppl.map(p => ({ id: p.id, name: p.name, dept: p.dept }))} />
       <p className="rowlabel" style={{ marginTop: 16 }}>Clashes in the next 60 days</p>
       {upcoming.length ? upcoming.map(u => <p key={u} className="login-error" style={{ margin: '4px 0' }}>{u}</p>) : <p className="cap">None. {DEPTS.join(' and ')} each have at most 1 person off per day.</p>}
     </>
@@ -128,7 +128,7 @@ async function TeamTab({ today }: { today: string }) {
         <div key={g.d} className="card" style={{ padding: '14px 16px' }}>
           <p className="card-title">{g.d} · {g.list.length}</p>
           <table className="tbl">
-            <thead><tr><th>Name</th><th>Entitled</th><th>Taken</th><th>Waiting</th><th>Left</th><th>Next off</th></tr></thead>
+            <thead><tr><th>Name</th><th>Entitled</th><th>Taken</th><th>Waiting</th><th>Left</th><th>Next off</th><th></th></tr></thead>
             <tbody>
               {g.list.map(r => (
                 <tr key={r.person.id}>
@@ -138,6 +138,7 @@ async function TeamTab({ today }: { today: string }) {
                   <td data-label="Waiting">{r.waiting || ''}</td>
                   <td data-label="Left"><strong>{r.left ?? '—'}</strong></td>
                   <td data-label="Next off">{r.nextOff ? day(r.nextOff) : ''}</td>
+                  <td data-label=""><Link className="btn ghost" href={`/hr/person/${r.person.id}`}>Adjust</Link></td>
                 </tr>
               ))}
             </tbody>

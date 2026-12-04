@@ -307,3 +307,86 @@ export async function removeGrant(id: number): Promise<Result> {
   refresh()
   return { ok: true, message: 'Removed.' }
 }
+
+// ---------------------------------------------------------------- admin adjustments (4 Dec 2026)
+// The owner/HR changes someone's leave directly: record leave for them (approved at once,
+// any date, even past their balance), remove one, move its dates, or add / take away days.
+// Each shows in the person's My leave history with who did it and why.
+const ADMIN_TYPES = ['AL', 'CL', 'UPL', 'MC']
+
+async function adminCtx(): Promise<HRContext | null> {
+  const ctx = await requireHRContext()
+  return isHR(ctx.viewer) ? ctx : null
+}
+
+export async function adminAddLeave(input: { personId: number; type: string; start: string; end: string; startPart?: Part; endPart?: Part; reason: string }): Promise<Result> {
+  const ctx = await adminCtx()
+  if (!ctx) return fail('Only the owners and HR can change someone’s leave.')
+  if (!ADMIN_TYPES.includes(input.type)) return fail('Pick a leave type.')
+  if (!isDate(input.start) || !isDate(input.end || input.start)) return fail('Pick the first and last day.')
+  const end = input.end || input.start
+  if (end < input.start) return fail('The last day is before the first day.')
+  if (input.start.slice(0, 4) !== end.slice(0, 4)) return fail('Split leave that crosses the new year into two.')
+  const startPart = input.startPart ?? 'full', endPart = input.endPart ?? 'full'
+  const rules = await countRules()
+  const { data: hols } = await supabase.from('hr_holidays').select('day').gte('day', input.start).lte('day', end)
+  const days = leaveDays(input.start, end, startPart, endPart, rules, (hols ?? []).map(h => h.day as string))
+  if (days <= 0) return fail('Those dates use no leave days.')
+  const { data, error } = await supabase.from('hr_leave_requests').insert({
+    person_id: input.personId, leave_type: input.type, start_date: input.start, end_date: end,
+    start_part: startPart, end_part: endPart, days, reason: orNull(input.reason) ?? 'Added by the owner', created_by: ctx.viewer.userId,
+  }).select('id, version').single()
+  if (error) return fail(error.code === '23P01' ? 'They already have leave on some of those dates. Edit or remove that one first.' : error.message)
+  const { data: res, error: e2 } = await supabase.rpc('hr_decide_leave', { p_request: data.id, p_version: data.version, p_approve: true, p_actor: ctx.viewer.userId, p_note: 'Added by the owner' })
+  if (e2 || res !== 'ok') return fail(e2?.message ?? OUTCOMES[res as string] ?? 'Not saved.')
+  await audit(ctx, 'admin_add', 'hr_leave_requests', data.id, { days, type: input.type })
+  refresh()
+  return { ok: true, message: `Added: ${days} day${days === 1 ? '' : 's'}.` }
+}
+
+export async function adminRemoveLeave(id: number, note: string): Promise<Result> {
+  const ctx = await adminCtx()
+  if (!ctx) return fail('Only the owners and HR can change someone’s leave.')
+  const req = await loadRequest(id)
+  if (!req) return fail('That leave is gone. Refresh.')
+  if (!['pending', 'approved'].includes(req.status)) return fail('That leave is already closed.')
+  const { data, error } = await supabase.rpc('hr_cancel_leave', { p_request: id, p_version: req.version, p_actor: ctx.viewer.userId, p_note: orNull(note) ?? 'Removed by the owner' })
+  if (error) return fail(error.message)
+  if (data !== 'ok') return fail(OUTCOMES[data as string] ?? 'Not saved.')
+  refresh()
+  return { ok: true, message: req.status === 'approved' ? 'Removed. The days are back on their balance.' : 'Removed.' }
+}
+
+// New dates: the old leave is closed (days back) and the same leave recorded on the new
+// dates. If the new dates can't be saved, the old leave is put back as it was.
+export async function adminEditLeave(id: number, start: string, end: string, note: string): Promise<Result> {
+  const ctx = await adminCtx()
+  if (!ctx) return fail('Only the owners and HR can change someone’s leave.')
+  const { data: old } = await supabase.from('hr_leave_requests').select('id, person_id, leave_type, start_date, end_date, start_part, end_part, reason, status, version').eq('id', id).maybeSingle()
+  if (!old || !['pending', 'approved'].includes(old.status)) return fail('That leave is gone or closed. Refresh.')
+  const why = clean(note) || 'Dates changed by the owner'
+  const { data: c } = await supabase.rpc('hr_cancel_leave', { p_request: id, p_version: old.version, p_actor: ctx.viewer.userId, p_note: `${why}: moved to ${start}${end && end !== start ? ` – ${end}` : ''}` })
+  if (c !== 'ok') return fail(OUTCOMES[c as string] ?? 'Not saved.')
+  const r = await adminAddLeave({ personId: old.person_id, type: old.leave_type, start, end, reason: old.reason ?? why })
+  if (!r.ok) {
+    await adminAddLeave({ personId: old.person_id, type: old.leave_type, start: old.start_date, end: old.end_date, startPart: old.start_part, endPart: old.end_part, reason: old.reason ?? '' })
+    return fail(`${r.message} The old dates were kept.`)
+  }
+  return { ok: true, message: 'Dates changed.' }
+}
+
+export async function adminAdjustDays(personId: number, type: string, delta: number, note: string): Promise<Result> {
+  const ctx = await adminCtx()
+  if (!ctx) return fail('Only the owners and HR can change someone’s leave.')
+  if (!ADMIN_TYPES.includes(type)) return fail('Pick a leave type.')
+  if (!Number.isFinite(delta) || delta === 0) return fail('Enter days, e.g. 1 or -1.')
+  if (!clean(note)) return fail('Write the reason, e.g. "Worked public holiday 25 Dec".')
+  const year = Number(todayISO().slice(0, 4))
+  const { data, error } = await supabase.from('hr_leave_ledger').insert({
+    person_id: personId, leave_type: type, year, delta, kind: 'adjustment', note: clean(note), created_by: ctx.viewer.userId,
+  }).select('id').single()
+  if (error) return fail(error.message)
+  await audit(ctx, 'admin_adjust', 'hr_leave_ledger', data.id, { personId, type, delta })
+  refresh()
+  return { ok: true, message: `${delta > 0 ? '+' : ''}${delta} day${Math.abs(delta) === 1 ? '' : 's'} saved.` }
+}

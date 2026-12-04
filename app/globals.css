@@ -760,3 +760,12 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .le-btns { display: flex; gap: 4px; }
 .icon-btn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink-soft); cursor: pointer; }
 .icon-btn:disabled { opacity: .35; cursor: default; }
+
+/* Leave admin: adjust page and calendar day card */
+.adj-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.adj-row { display: flex; align-items: center; gap: 10px; }
+.adj-edit { flex: 1; }
+.cal-entry { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 14px; }
+.cal-add { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; align-items: end; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
+.cal-add p { grid-column: 1 / -1; }
+.cal-add .login-input { margin: 0; }

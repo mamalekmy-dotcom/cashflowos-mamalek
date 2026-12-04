@@ -769,3 +769,8 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .cal-add { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; align-items: end; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
 .cal-add p { grid-column: 1 / -1; }
 .cal-add .login-input { margin: 0; }
+
+/* On-page confirm (ConfirmRow.tsx) */
+.confirm-row { display: grid; gap: 8px; background: rgba(169,83,63,.06); border: 1px solid rgba(169,83,63,.3); border-radius: 12px; padding: 10px 12px; margin: 6px 0; }
+.confirm-row .login-input { margin: 0; }
+.adj-row { flex-wrap: wrap; }

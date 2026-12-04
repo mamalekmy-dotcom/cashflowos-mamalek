@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { CalendarPlus, Pencil, PlusCircle, Trash2 } from 'lucide-react'
 import { adminAddLeave, adminAdjustDays, adminEditLeave, adminRemoveLeave } from '../../actions'
 import { Spinner } from '../../../_components/PendingIcon'
+import ConfirmRow from '../../../_components/ConfirmRow'
 
 export type AdminReq = { id: number; type: string; typeName: string; start: string; end: string; days: number; status: string; reason: string; note: string; by: string; addedBy: string }
 export type AdminAdj = { id: number; type: string; delta: number; kind: string; note: string; when: string; by: string }
@@ -24,6 +25,7 @@ export default function AdjustLeave({ personId, name, today, types, list, adj }:
   const [add, setAdd] = useState({ type: 'AL', start: today, end: today, reason: '' })
   const [adjust, setAdjust] = useState({ type: 'CL', delta: '1', note: '' })
   const [editing, setEditing] = useState<{ id: number; start: string; end: string; note: string } | null>(null)
+  const [asking, setAsking] = useState<number | null>(null)
   const typeSelect = (value: string, onChange: (v: string) => void) => (
     <select className="login-input" value={value} onChange={e => onChange(e.target.value)}>{types.map(t => <option key={t.code} value={t.code}>{t.name}</option>)}</select>
   )
@@ -80,11 +82,16 @@ export default function AdjustLeave({ personId, name, today, types, list, adj }:
               {r.status === 'approved' || r.status === 'pending' ? (
                 <span className="le-btns">
                   <button type="button" className="icon-btn" aria-label="Change dates" onClick={() => setEditing({ id: r.id, start: r.start, end: r.end, note: '' })}><Pencil size={16} strokeWidth={1.8} /></button>
-                  <button type="button" className="icon-btn" aria-label="Remove" disabled={!!busy}
-                    onClick={() => { const why = prompt(`Remove this leave (${r.days} day${r.days === 1 ? '' : 's'})? The days go back to ${name}'s balance.\nReason (optional):`); if (why !== null) run(`r${r.id}`, () => adminRemoveLeave(r.id, why)) }}>
-                    {busy === `r${r.id}` ? <Spinner size={14} /> : <Trash2 size={16} strokeWidth={1.8} />}
+                  <button type="button" className="icon-btn" aria-label="Remove" disabled={!!busy} onClick={() => setAsking(r.id)}>
+                    <Trash2 size={16} strokeWidth={1.8} />
                   </button>
                 </span>
+              ) : null}
+              {asking === r.id ? (
+                <div style={{ flexBasis: '100%' }}>
+                  <ConfirmRow text={`Remove this leave (${r.days} day${r.days === 1 ? '' : 's'})? The days go back to ${name}'s balance.`} action="Remove leave" busy={busy === `r${r.id}`}
+                    onCancel={() => setAsking(null)} onConfirm={why => run(`r${r.id}`, () => adminRemoveLeave(r.id, why), () => setAsking(null))} />
+                </div>
               ) : null}
             </>
           )}

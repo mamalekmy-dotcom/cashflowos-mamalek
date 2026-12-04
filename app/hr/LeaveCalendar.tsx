@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Trash2 } from 'lucide-react'
 import { adminAddLeave, adminRemoveLeave } from './actions'
 import { Spinner } from '../_components/PendingIcon'
+import ConfirmRow from '../_components/ConfirmRow'
 
 export type CalEntry = { name: string; status: string; type: string; personId?: number; reqId?: number }
 export type CalCell = { date: string; foh: CalEntry[]; boh: CalEntry[]; other: CalEntry[]; clash: string[] }
@@ -21,6 +22,7 @@ export default function LeaveCalendar({ cells, today, typeNames, people = [] }: 
   const [msg, setMsg] = useState<{ ok: boolean; message: string } | null>(null)
   const [, start] = useTransition()
   const [form, setForm] = useState({ personId: '', type: 'AL', end: '', reason: '' })
+  const [asking, setAsking] = useState<number | null>(null)
   const run = (tag: string, fn: () => Promise<{ ok: boolean; message: string }>) => {
     setBusy(tag); setMsg(null)
     start(async () => { const r = await fn(); setMsg(r); setBusy(null); if (r.ok) router.refresh() })
@@ -57,14 +59,19 @@ export default function LeaveCalendar({ cells, today, typeNames, people = [] }: 
               <div key={d} style={{ margin: '4px 0' }}>
                 <p className="cap" style={{ margin: 0 }}><strong>{d}:</strong> {list.length ? '' : 'nobody off'}</p>
                 {list.map(e => (
-                  <div key={`${e.reqId}-${e.name}`} className="cal-entry">
+                  <div key={`${e.reqId}-${e.name}`}>
+                  <div className="cal-entry">
                     <span>{e.personId ? <Link href={`/hr/person/${e.personId}`}>{e.name}</Link> : e.name} <span className="cap">({typeNames[e.type] ?? e.type}{e.status === 'pending' ? ', waiting' : ''})</span></span>
                     {e.reqId ? (
-                      <button type="button" className="icon-btn" aria-label={`Remove ${e.name}'s leave`} disabled={!!busy}
-                        onClick={() => { const why = prompt(`Remove ${e.name}'s leave? The whole leave is removed and the days go back.\nReason (optional):`); if (why !== null) run(`r${e.reqId}`, () => adminRemoveLeave(e.reqId!, why)) }}>
-                        {busy === `r${e.reqId}` ? <Spinner size={14} /> : <Trash2 size={15} strokeWidth={1.8} />}
+                      <button type="button" className="icon-btn" aria-label={`Remove ${e.name}'s leave`} disabled={!!busy} onClick={() => setAsking(e.reqId!)}>
+                        <Trash2 size={15} strokeWidth={1.8} />
                       </button>
                     ) : null}
+                  </div>
+                  {e.reqId && asking === e.reqId ? (
+                    <ConfirmRow text={`Remove ${e.name}'s leave? The whole leave goes (every day of it) and the days go back to their balance.`} action="Remove leave" busy={busy === `r${e.reqId}`}
+                      onCancel={() => setAsking(null)} onConfirm={why => run(`r${e.reqId}`, async () => { const r = await adminRemoveLeave(e.reqId!, why); if (r.ok) setAsking(null); return r })} />
+                  ) : null}
                   </div>
                 ))}
               </div>

@@ -68,8 +68,15 @@ export async function scanDocument(form: FormData): Promise<ScanResult> {
       created_by: user.id,
     }).select('id').single()
     if (error || !doc) return { ok: false, state: 'error', message: error?.message ?? 'Could not save the scan.' }
-    const result = await runScanPipeline({ bill, mime: file.type, storagePath: path, scanDocId: doc.id, staffName: user.name })
+    // Remembered first, so the same photo sent again is caught even if the next step fails.
     await rememberFile(seenKey, `${bill.supplier || 'bill'} RM ${bill.total ?? '?'}`, user.name)
+    // When the stock sheet can't be reached the bill is still saved: tell staff so they
+    // don't send it again, and leave it for the owner.
+    const result = await runScanPipeline({ bill, mime: file.type, storagePath: path, scanDocId: doc.id, staffName: user.name })
+      .catch(e => {
+        console.error('[CFO] scan pipeline failed:', e)
+        return { state: 'waiting' as const, text: `Saved: ${bill.supplier || 'the bill'} RM ${bill.total ?? '?'}. The stock sheet is not answering right now, so the owner will record it. Don't send it again.`, twin: undefined }
+      })
     // Kept on the scan so the Scan page shows the same colour later. A sure duplicate is
     // marked rejected so nobody accepts it into the P&L by mistake.
     const twin = result.twin ? { label: result.twin.label, sentBy: result.twin.sentBy, at: result.twin.at, state: result.twin.state, storagePath: result.twin.storagePath, driveLink: result.twin.driveLink } : null

@@ -4,22 +4,37 @@ import { rm, todayISO } from '@/lib/records'
 import { supabase } from '@/lib/supabase'
 import { NOT_STOCK } from '@/lib/stock-logic'
 import BillScanner from './BillScanner'
+import AutoRefresh from '../_components/AutoRefresh'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60 // reading a bill and asking the owner takes a few seconds
 
 type Line = { text: string; item?: string; qty: number | null; unit: string; amount: number | null }
-type Flow = { agent_key: string; status: string; payload: any; proposed_at: string; expires_at: string; decided_at: string | null; approver_chat_id: number | null }
+type Flow = { agent_key: string; status: string; payload: any; result: any; proposed_at: string; expires_at: string; decided_at: string | null; approver_chat_id: number | null }
 const when = (at: string) => new Date(at).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
-// Where a scanned supplier bill is up to on its way to the stock sheet.
-function flowStatus(f: Flow | undefined): string | null {
-  if (!f) return null
-  if (f.status === 'proposed' && new Date(f.expires_at).getTime() <= Date.now()) return 'expired'
-  if (f.agent_key === 'stock-draft') return f.status === 'proposed' ? 'owner checking' : 'closed'
-  if (f.status === 'proposed') return 'waiting approval'
-  if (f.status === 'executed') return 'recorded'
-  return f.status
+// Where a scan is up to, in three colours: green recorded, amber waiting (or the finance
+// bot checking a possible duplicate), red duplicate or not recorded.
+type Shown = { tone: 'ok' | 'wait' | 'bad' | 'grey'; text: string }
+function scanStatus(d: { status: string; scan_state: string | null; scan_note: string | null }, f: Flow | undefined): Shown {
+  if (d.scan_state === 'duplicate') return { tone: 'bad', text: 'Duplicate, not added' }
+  if (d.scan_state === 'error') return { tone: 'bad', text: 'Not recorded' }
+  if (f) {
+    const expired = f.status === 'proposed' && new Date(f.expires_at).getTime() <= Date.now()
+    if (expired) return { tone: 'bad', text: 'Timed out, not recorded' }
+    if (f.agent_key === 'stock-receipt') {
+      if (f.status === 'executed') return f.result?.removed ? { tone: 'bad', text: 'Undone by owner' } : f.result?.kind === 'stock_duplicate' ? { tone: 'bad', text: 'Duplicate, not added' } : { tone: 'ok', text: 'Recorded' }
+      if (f.status === 'proposed') return { tone: 'wait', text: 'Waiting for owner approval' }
+      if (f.status === 'rejected') return { tone: 'bad', text: 'Rejected by owner' }
+    }
+    if (f.agent_key === 'stock-draft' && f.status === 'proposed') {
+      return f.payload?.dupOf && !f.payload?.dupOk ? { tone: 'wait', text: 'Finance bot checking: maybe sent twice' } : { tone: 'wait', text: 'Waiting for owner' }
+    }
+  }
+  if (d.status === 'accepted') return { tone: 'ok', text: 'Accepted' }
+  if (d.status === 'rejected') return { tone: 'bad', text: 'Rejected' }
+  if (f?.agent_key === 'stock-draft') return { tone: 'grey', text: 'Closed' }
+  return { tone: 'wait', text: 'Waiting for owner' }
 }
 
 // Team see their own scans; owners and managers see everyone's, with who sent each one
@@ -29,7 +44,7 @@ export default async function Scan() {
   if (!user) redirect('/login')
   const { data } = await supabase
     .from('documents')
-    .select('id, kind, status, merchant, note, amount, created_at, created_by, app_users!documents_created_by_fkey(name)')
+    .select('id, kind, status, merchant, note, amount, created_at, created_by, scan_state, scan_note, twin, app_users!documents_created_by_fkey(name)')
     .match(user.role === 'owner' || user.role === 'manager' ? {} : { created_by: user.id })
     .order('created_at', { ascending: false })
     .limit(user.role === 'owner' || user.role === 'manager' ? 60 : 30)
@@ -37,7 +52,7 @@ export default async function Scan() {
   // The newest stock step for each scan: a question still open, or the Approve card.
   const ids = (data ?? []).map(d => String(d.id))
   const { data: flows } = ids.length
-    ? await supabase.from('agent_actions').select('agent_key, status, payload, proposed_at, expires_at, decided_at, approver_chat_id')
+    ? await supabase.from('agent_actions').select('agent_key, status, payload, result, proposed_at, expires_at, decided_at, approver_chat_id')
       .in('agent_key', ['stock-draft', 'stock-receipt']).in('payload->>scanDocId', ids)
       .order('proposed_at', { ascending: true })
     : { data: [] }
@@ -51,11 +66,14 @@ export default async function Scan() {
   }
   const latest = new Map<string, Flow>()
   for (const f of (flows ?? []) as Flow[]) latest.set(String(f.payload?.scanDocId), f)
+  const shown = new Map((data ?? []).map(d => [d.id, scanStatus(d as any, latest.get(String(d.id)))]))
+  const anyWaiting = [...shown.values()].some(s => s.tone === 'wait')
 
   return (
     <>
       <h1 className="ph">Scan</h1>
       <p className="cap">Send in supplier bills, invoices and receipts. They go into the stock sheet (or to the owner to approve).</p>
+      <AutoRefresh when={anyWaiting} />
       <BillScanner />
       <p className="cap scan-claim-note">Paid with your own money and want it back? Use <a href="/me/claim">New claim</a> instead. A bill the shop paid for is not a claim.</p>
       {data?.length ? (
@@ -65,7 +83,8 @@ export default async function Scan() {
             {data.map(d => {
               const flow = latest.get(String(d.id))
               const lines: Line[] = flow?.agent_key === 'stock-receipt' ? flow.payload.lines ?? [] : flow?.payload?.bill?.lines ?? []
-              const status = flowStatus(flow) ?? d.status
+              const st = shown.get(d.id)!
+              const twin = (d as any).twin as { label: string; sentBy: string; at: string; state: string } | null
               return (
                 <tr key={d.id}>
                   <td data-label="What">
@@ -83,7 +102,10 @@ export default async function Scan() {
                     ) : null}
                   </td>
                   <td data-label="Amount">{d.amount != null ? rm(Number(d.amount)) : '—'}</td>
-                  <td data-label="Status"><span className={`pill ${status.replace(/\s/g, '-')}`}>{status}</span>{recordedBy(flow) ? <span className="cap" style={{ display: 'block', marginTop: 3 }}>{recordedBy(flow)}{flow?.decided_at ? ` · ${when(flow.decided_at)}` : ''}</span> : null}</td>
+                  <td data-label="Status"><span className={`up-badge ${st.tone}`}>{st.text}</span>
+                    {st.tone !== 'ok' && (d as any).scan_note ? <span className="cap scan-status">{(d as any).scan_note}</span> : null}
+                    {twin && st.tone !== 'ok' ? <span className="cap scan-status">Earlier: {twin.label}{twin.sentBy ? `, by ${twin.sentBy}` : ''}{twin.at ? `, ${when(twin.at)}` : ''}</span> : null}
+                    {recordedBy(flow) ? <span className="cap" style={{ display: 'block', marginTop: 3 }}>{recordedBy(flow)}{flow?.decided_at ? ` · ${when(flow.decided_at)}` : ''}</span> : null}</td>
                 </tr>
               )
             })}

@@ -15,6 +15,7 @@ import { alertIfAiDown } from './notify'
 import { billToDrive, dropFromDrive } from './invoice-drive'
 import { fixInvoice, normalTop, pastBills, usualItemFor } from './habits'
 import { cleanBillPhoto } from './clean-image'
+import { sendFiles } from './telegram-media'
 
 // Supplier bill to stock sheet, from Telegram or the app's Scan page. Nothing reaches
 // the sheet until an owner taps Approve.
@@ -23,7 +24,21 @@ type Sender = { chatId: number; approvalChat: number; name: string; fromId: unkn
 // A Telegram bill carries its fileId and message; a Scan bill its file in the vault bucket.
 // `expense` is the Management Report category for the bill's Others lines, once picked.
 // `dupOf` is the look-alike bill the owner is asked about; `dupOk` once they say it's a real second bill.
-type Draft = { bill: Bill; fileId?: string; storagePath?: string; scanDocId?: number; mime: string; sender: Sender; msg?: any; expense?: string; dupOf?: string; dupOk?: boolean; driveId?: string; driveLink?: string; autoAdded?: boolean }
+type Draft = { bill: Bill; fileId?: string; storagePath?: string; scanDocId?: number; mime: string; sender: Sender; msg?: any; expense?: string; dupOf?: string; dupTwin?: Twin; dupOk?: boolean; driveId?: string; driveLink?: string; autoAdded?: boolean }
+
+// The earlier bill a new one matches, with where its photo is, so staff and owners can
+// see both side by side.
+export type Twin = {
+  label: string; sentBy: string; at: string; state: string; date?: string | null; items?: number
+  storagePath?: string; fileId?: string; driveLink?: string; mime?: string; scanDocId?: number
+}
+// What happened to a bill, for whoever sent it: green recorded, amber waiting or check,
+// red duplicate or error.
+export type ScanState = 'recorded' | 'waiting' | 'check' | 'duplicate' | 'error'
+export type Outcome = { state: ScanState; text: string; twin?: Twin }
+const out = (state: ScanState, text: string, twin?: Twin): Outcome => ({ state, text, twin })
+const whenKL = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+export const twinText = (t: Twin) => `${esc(t.label)}${t.sentBy ? `, sent by ${esc(t.sentBy)}` : ''}${t.at ? ` at ${whenKL(t.at)}` : ''}, ${t.state}`
 
 const OTHERS = 'OTHERS'
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -77,9 +92,9 @@ export async function runStockPipeline(msg: any, sender: Sender): Promise<boolea
 // card on Telegram as for a photo sent to the bot. Returns what the staff member sees.
 export async function runScanPipeline(args: {
   bill: Bill; mime: string; storagePath: string; scanDocId: number; staffName: string
-}): Promise<string> {
+}): Promise<Outcome> {
   const owner = Number(process.env.OWNER_CHAT_ID?.trim())
-  if (!owner) return 'Saved. An owner will check it in Doc Center.'
+  if (!owner) return out('waiting', 'Saved. An owner will check it in Doc Center.')
   const sender: Sender = { chatId: owner, approvalChat: owner, name: args.staffName, fromId: null }
   return advance({ bill: args.bill, storagePath: args.storagePath, scanDocId: args.scanDocId, mime: args.mime, sender })
 }
@@ -98,7 +113,7 @@ export async function readScannedBill(base64: string, mime: string): Promise<Bil
 
 // Works through what's still unknown, one question at a time, then sends the Approve card.
 // Returns a short status for whoever sent the bill.
-async function advance(draft: Draft, draftId?: number): Promise<string> {
+async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
   const { bill, sender } = draft
   const today = todayISO()
   const ctx = await sheetContext(ymOf(bill.date || today), bill.date || undefined)
@@ -110,7 +125,7 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   if (!bill.supplier) {
     if (draftId) await closeDraft(draftId)
     await sendMessage(sender.chatId, `📷 I can't read the supplier name on that bill (${esc(bill.invoice || 'no invoice no.')}). Nothing was recorded. Please resend the whole bill.`)
-    return "Couldn't read the bill. Please take the photo again, showing the whole bill."
+    return out('error', "Couldn't read the shop name. Nothing was recorded. Take the photo again, showing the whole bill.")
   }
 
   // A bill dated in a locked month (November 2026 keyed by hand, or a closed count) would
@@ -120,7 +135,7 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
     if (draftId) await closeDraft(draftId)
     await dropFromDrive(draft.driveId)
     await sendMessage(sender.chatId, `🔒 ${esc(bill.supplier)} ${esc(bill.invoice || '')} is dated ${shown(bill.date)}. ${locked}, so I recorded nothing. Give the paper bill to Eric.`)
-    return `Not recorded: ${locked}. Give the paper bill to Eric.`
+    return out('error', `Not recorded: ${locked}. Give the paper bill to Eric.`)
   }
 
   // What past bills taught us: put a one-character misread of this supplier's usual
@@ -138,8 +153,8 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   if (twin) {
     if (draftId) await closeDraft(draftId)
     await dropFromDrive(draft.driveId)
-    await sendMessage(sender.chatId, `📁 Same invoice no. ${esc(bill.invoice)} as a bill already ${twin}. I didn't add it twice.`)
-    return `Duplicate: invoice ${bill.invoice} was already ${twin}. Nothing was added twice.`
+    await sendMessage(sender.chatId, `📁 Duplicate: invoice no. ${esc(bill.invoice)} was already sent (${twinText(twin)}). I didn't add it twice.`)
+    return out('duplicate', `Duplicate: invoice ${bill.invoice} was already sent${twin.sentBy ? ` by ${twin.sentBy}` : ''}. Nothing was added twice.`, twin)
   }
 
   // A bill read with no items or no total would record an empty line and then block the
@@ -147,7 +162,7 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   if (!bill.lines.length || !(Number(bill.total) > 0)) {
     if (draftId) await closeDraft(draftId)
     await sendMessage(sender.chatId, `📷 I read ${esc(bill.supplier)} ${esc(bill.invoice || '')} but not its ${bill.lines.length ? 'total' : 'items'}. Nothing was recorded. Please send a clearer photo of the whole bill.`)
-    return "Couldn't read the items or total. Please take the photo again, showing the whole bill."
+    return out('error', "Couldn't read the items or total. Nothing was recorded. Take the photo again, showing the whole bill.")
   }
 
   // Into Drive as soon as it's read (STOCK COUNT › Suppliers Invoices <year> › supplier › month).
@@ -171,13 +186,14 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   if (!draft.dupOk) {
     const twin = await lookalike(bill, ctx, draftId)
     if (twin) {
-      draft.dupOf = twin
+      draft.dupOf = twinText(twin)
+      draft.dupTwin = twin
       const id = draftId ?? (await saveDraft(draft))
       if (id) {
         if (draftId) await supabase.from('agent_actions').update({ payload: draft }).eq('id', id).eq('status', 'proposed')
         await askDuplicate(id, draft, twin)
       }
-      return 'Waiting for the owner: this may be a bill sent twice.'
+      return out('check', `Looks like a bill already sent${twin.sentBy ? ` by ${twin.sentBy}` : ''}. Finance bot will check. Don't send it again.`, twin)
     }
   }
 
@@ -191,7 +207,7 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   if (!supplier) {
     const id = draftId ?? (await saveDraft(draft))
     if (id) await askSupplier(id, draft, ctx)
-    return 'Waiting for the owner to check the supplier.'
+    return out('waiting', 'Read OK. Waiting for the owner to check the supplier.')
   }
 
   // A row the sheet counts one whole thing at a time (1 TONG, 1 BTL) takes that unit, so a
@@ -209,7 +225,7 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   if (missing >= 0) {
     const id = draftId ?? (await saveDraft(draft))
     if (id) await askItem(id, draft, ctx, missing)
-    return 'Waiting for the owner to match the items.'
+    return out('waiting', 'Read OK. Waiting for the owner to match the items.')
   }
 
   // Lines that aren't stock go to the Management Report, so they need a category first.
@@ -222,7 +238,7 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   if (others.length && !draft.expense) {
     const id = draftId ?? (await saveDraft(draft))
     if (id) await askExpense(id, draft, others)
-    return 'Waiting for the owner to pick the expense category.'
+    return out('waiting', 'Read OK. Waiting for the owner to pick the expense category.')
   }
 
   if (draftId) await closeDraft(draftId)
@@ -231,7 +247,7 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   if (!draft.dupOk && (ctx.log.some(l => l.key === key) || (await isPending(key)))) {
     await dropFromDrive(draft.driveId)
     await sendMessage(sender.chatId, `📁 Already done: ${esc(supplier)} ${esc(bill.invoice)}. I didn't add it twice.`)
-    return 'This bill was already sent in. Nothing was added twice.'
+    return out('duplicate', `Duplicate: ${supplier} ${rm(bill.total ?? 0)} on this date is already recorded. Nothing was added twice.`)
   }
 
   const spikes = spikesIn(lines, ctx.log, bill.date)
@@ -258,12 +274,12 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
     const done = await runAutopilot('stock-receipt', { ...payload, auto: true, idempotencyKey: `stock:${key}:auto` })
     if (done && done.result?.kind === 'stock_receipt') {
       await sendMessage(sender.chatId, `✅ Recorded: ${esc(supplier)} ${rm(bill.total ?? 0)}, ${lines.length} item${lines.length > 1 ? 's' : ''}. It's in tomorrow's 9am brief with Undo.`)
-      return `Recorded: ${supplier} ${rm(bill.total ?? 0)}. No approval needed.`
+      return out('recorded', `Recorded: ${supplier} ${rm(bill.total ?? 0)}, ${lines.length} item${lines.length > 1 ? 's' : ''}. All checks passed.`)
     }
     if (done?.result?.kind === 'stock_duplicate') {
       await dropFromDrive(draft.driveId)
       await sendMessage(sender.chatId, `📁 Already done: ${esc(supplier)} ${esc(bill.invoice)}. I didn't add it twice.`)
-      return 'This bill was already sent in. Nothing was added twice.'
+      return out('duplicate', `Duplicate: ${supplier} ${rm(bill.total ?? 0)} is already recorded. Nothing was added twice.`)
     }
     // The sheet refused it (a missing day row or item): fall back to the owner.
   }
@@ -280,19 +296,18 @@ async function advance(draft: Draft, draftId?: number): Promise<string> {
   if (row && sender.approvalChat !== sender.chatId) {
     await sendMessage(sender.chatId, `📨 Got it: ${esc(supplier)} ${rm(bill.total ?? 0)}. Sent to the owner to approve.`)
   }
-  return row ? 'Sent to the owner to approve.' : 'Could not send this to the owner. Please try again.'
+  return row ? out('waiting', `Read OK: ${supplier} ${rm(bill.total ?? 0)}. Waiting for the owner to approve.`) : out('error', 'Could not send this to the owner. Please try again.')
 }
 
 // Where an invoice number has already been seen: recorded in the sheet, on an Approve
 // card, or on another bill still waiting for an answer. Null when it's new or has no
 // usable number (handwritten bills often have none).
 const invoiceNo = (s?: string | null) => normal(s || '').replace(/ /g, '')
-async function sameInvoice(bill: Bill, ctx: Context, selfId?: number): Promise<string | null> {
+async function sameInvoice(bill: Bill, ctx: Context, selfId?: number): Promise<Twin | null> {
   const no = invoiceNo(bill.invoice)
   if (no.length < 4 || !/\d/.test(no)) return null
-  if (ctx.log.some(l => l.key.replace(/-/g, '').endsWith(no))) return 'recorded'
   const now = new Date().toISOString()
-  const { data } = await supabase.from('agent_actions').select('id, agent_key, status, expires_at, payload, result')
+  const { data } = await supabase.from('agent_actions').select('id, agent_key, status, expires_at, proposed_at, payload, result')
     .in('agent_key', ['stock-receipt', 'stock-draft']).in('status', ['proposed', 'executed'])
     .gt('proposed_at', new Date(Date.now() - 120 * 86_400_000).toISOString())
   for (const row of data ?? []) {
@@ -303,12 +318,27 @@ async function sameInvoice(bill: Bill, ctx: Context, selfId?: number): Promise<s
     const other = row.agent_key === 'stock-draft' ? p.bill?.invoice : p.invoice
     if (invoiceNo(other) !== no) continue
     if (row.agent_key === 'stock-draft') {
-      if (row.status === 'proposed') return 'waiting for your answer on Telegram'
+      if (row.status === 'proposed') return twinOf(row, 'still waiting for an answer')
       continue // a finished question: its Approve card is the row that counts
     }
-    return row.status === 'proposed' ? 'waiting for Approve' : 'recorded'
+    return twinOf(row, row.status === 'proposed' ? 'waiting for Approve' : 'already recorded')
   }
+  // Keyed into the stock sheet's log some other way (no app record of who sent it).
+  if (ctx.log.some(l => l.key.replace(/-/g, '').endsWith(no))) return { label: `Inv ${bill.invoice}`, sentBy: '', at: '', state: 'already in the stock sheet' }
   return null
+}
+
+// An earlier bill's row (a question still open, or its Approve card) as a Twin.
+function twinOf(row: any, state: string): Twin {
+  const p = row.payload ?? {}
+  const draft = row.agent_key === 'stock-draft'
+  const b = draft ? p.bill ?? {} : p
+  const name = draft ? b.supplier : p.printed || p.supplier
+  return {
+    label: `${name || 'a bill'} · ${rm(Number(b.total) || 0)}${b.invoice ? ` · Inv ${b.invoice}` : ''}`,
+    sentBy: (draft ? p.sender?.name : p.sentBy) || '', at: row.proposed_at, state, date: b.date ?? null, items: (b.lines ?? []).length,
+    storagePath: p.storagePath, fileId: p.fileId, driveLink: p.driveLink, mime: p.mime, scanDocId: p.scanDocId,
+  }
 }
 
 const hasInvoiceNo = (bill: Bill) => { const no = invoiceNo(bill.invoice); return no.length >= 4 && /\d/.test(no) }
@@ -334,13 +364,12 @@ const sameBill = (a: { date?: string | null; total?: number | null; lines?: any[
 
 // Another bill with the same date, total and line amounts, from any shop name: recorded,
 // waiting for Approve, or waiting on a question. Says which, so the owner can tell them apart.
-async function lookalike(bill: Bill, ctx: Context, selfId?: number): Promise<string | null> {
+async function lookalike(bill: Bill, ctx: Context, selfId?: number): Promise<Twin | null> {
   if (!bill.date || !(Number(bill.total) > 0)) return null
   const now = new Date().toISOString()
   const { data } = await supabase.from('agent_actions').select('id, agent_key, status, expires_at, proposed_at, payload, result')
     .in('agent_key', ['stock-receipt', 'stock-draft']).in('status', ['proposed', 'executed'])
     .gt('proposed_at', new Date(Date.now() - 120 * 86_400_000).toISOString())
-  const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
   for (const row of data ?? []) {
     if (row.id === selfId) continue
     if (row.status === 'proposed' && row.expires_at <= now) continue
@@ -348,26 +377,42 @@ async function lookalike(bill: Bill, ctx: Context, selfId?: number): Promise<str
     const p = row.payload ?? {}
     if (row.agent_key === 'stock-draft') {
       if (row.status !== 'proposed' || !p.bill || !sameBill(p.bill, bill) || !numbersFit(p.bill.invoice, bill)) continue
-      return `${esc(p.bill.supplier || 'a bill')} · ${rm(p.bill.total ?? 0)}${p.bill.invoice ? ` · Inv ${esc(p.bill.invoice)}` : ''}, sent by ${esc(p.sender?.name || 'someone')} at ${when(row.proposed_at)}, still waiting for an answer`
+      return twinOf(row, 'still waiting for an answer')
     }
     if (!sameBill(p, bill) || !numbersFit(p.invoice, bill)) continue
-    const state = row.status === 'proposed' ? 'waiting for Approve' : 'already recorded'
-    return `${esc(p.printed || p.supplier || 'a bill')} · ${rm(p.total ?? 0)}${p.invoice ? ` · Inv ${esc(p.invoice)}` : ''}, sent by ${esc(p.sentBy || 'someone')} at ${when(row.proposed_at)}, ${state}`
+    return twinOf(row, row.status === 'proposed' ? 'waiting for Approve' : 'already recorded')
   }
   // Keyed in the sheet's log before (same shop, date and total).
   const supplier = matchSupplier(ctx, bill.supplier)
-  if (supplier && ctx.log.some(l => l.key === billKey(supplier, bill))) return `${esc(supplier)} · ${rm(bill.total ?? 0)}, already in the stock sheet`
+  if (supplier && ctx.log.some(l => l.key === billKey(supplier, bill))) return { label: `${supplier} · ${rm(bill.total ?? 0)}`, sentBy: '', at: '', state: 'already in the stock sheet', date: bill.date }
   return null
 }
 
-async function askDuplicate(id: number, draft: Draft, twin: string): Promise<void> {
+async function askDuplicate(id: number, draft: Draft, twin: Twin): Promise<void> {
+  const b = draft.bill
+  const chat = draft.sender.approvalChat
+  // Both photos first (NEW, then EARLIER), so the owner can compare them by eye.
+  const [mine, theirs] = await Promise.all([
+    draftBase64(draft).catch(() => null),
+    (twin.storagePath ? scanBase64(twin.storagePath) : twin.fileId ? fileBase64(twin.fileId) : Promise.resolve(null)).catch(() => null),
+  ])
+  await sendFiles(chat, [
+    { caption: 'NEW (just sent)', base64: mine, mime: draft.mime },
+    { caption: `EARLIER (${twin.state})`, base64: theirs, mime: twin.mime || 'image/jpeg' },
+  ]).catch(e => console.error('[CFO] duplicate photos failed:', e))
+  const items = b.lines.length && twin.items ? `${b.lines.length} of ${twin.items} items ✓` : 'items not compared'
   await sendWithButtons(
-    draft.sender.approvalChat,
-    `${aboutBill(draft)}\n\n👯 ${hasInvoiceNo(draft.bill) ? 'Its invoice no. is one character off another bill' : 'This bill has no invoice no., and looks the same as another bill'} on ${shown(draft.bill.date!)}: same amount and items.\n` +
-      `Other bill: ${twin}.\n\nIs it the same bill sent twice?`,
+    chat,
+    `⚠️ <b>POSSIBLE DUPLICATE, please check</b>\n\n` +
+      `<b>NEW (just sent)</b>\n  ${esc(b.supplier || 'Shop name not readable')} · ${b.date ? shown(b.date) : 'no date'} · <b>${rm(b.total ?? 0)}</b> · ${b.invoice ? `Inv ${esc(b.invoice)}` : 'no inv no.'}\n` +
+      `  sent by ${esc(draft.sender.name)}, ${whenKL(new Date().toISOString())}\n\n` +
+      `<b>EARLIER</b>\n  ${esc(twin.label)}\n` +
+      `${twin.sentBy || twin.at ? `  sent by ${esc(twin.sentBy || 'someone')}${twin.at ? `, ${whenKL(twin.at)}` : ''}\n` : ''}` +
+      `  <b>${esc(twin.state.toUpperCase())}</b>\n\n` +
+      `Matches: date ✓  total ✓  ${items}${hasInvoiceNo(b) ? '\nInvoice no. is one character off the other one.' : ''}`,
     rows([
-      { text: '🗑 Duplicate, skip it', callback_data: `smd:${id}:d` },
-      { text: '✅ Real 2nd bill, record it', callback_data: `smd:${id}:r` },
+      { text: '🗑 Same bill: throw away NEW', callback_data: `smd:${id}:d` },
+      { text: '✅ Different delivery: record NEW', callback_data: `smd:${id}:r` },
     ]),
     replyTo(draft),
   )
@@ -640,7 +685,7 @@ export async function answerTypedRow(id: number, index: number, typed: string): 
 export async function resumeDraft(id: number): Promise<string> {
   const row = await loadDraft(id)
   if (!row || row.agent_key !== 'stock-draft') return 'Already handled.'
-  return advance(row.payload as Draft, id)
+  return (await advance(row.payload as Draft, id)).text
 }
 
 async function loadDraft(id: number): Promise<ActionRow | null> {
@@ -660,8 +705,10 @@ export async function answerStockQuestion(data: string): Promise<{ toast: string
     if (a === 'd') {
       await closeDraft(id)
       await dropFromDrive(draft.driveId)
-      await sendMessage(draft.sender.approvalChat, `🗑 Skipped as a duplicate: ${esc(draft.bill.supplier || 'bill')} ${rm(draft.bill.total ?? 0)} on ${draft.bill.date ? shown(draft.bill.date) : 'no date'}. Nothing was recorded twice.`)
-      return { toast: 'Skipped as a duplicate.' }
+      await sendMessage(draft.sender.approvalChat, `🗑 Thrown away the NEW bill: ${esc(draft.bill.supplier || 'bill')} ${rm(draft.bill.total ?? 0)} on ${draft.bill.date ? shown(draft.bill.date) : 'no date'}, sent by ${esc(draft.sender.name)}. The EARLIER one stays. Nothing was recorded twice.`)
+      // The staff member's Scan page turns red: duplicate, removed.
+      if (draft.scanDocId) await supabase.from('documents').update({ scan_state: 'duplicate', scan_note: 'Duplicate: same bill as one sent before. The owner removed it.', status: 'rejected' }).eq('id', draft.scanDocId)
+      return { toast: 'Thrown away as a duplicate.' }
     }
     const next = { ...draft, dupOk: true }
     await supabase.from('agent_actions').update({ payload: next }).eq('id', id).eq('status', 'proposed')

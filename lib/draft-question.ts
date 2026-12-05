@@ -31,9 +31,14 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
     const ctx = ctxs.get(ymOf(bill.date || todayISO()))!
     const id = d.id
     if (d.payload.dupOf && !d.payload.dupOk) {
+      const t = d.payload.dupTwin
+      const rmx = (n: unknown) => `RM ${(Number(n) || 0).toFixed(2)}`
+      const earlier = t ? `${t.label}${t.sentBy ? `, sent by ${t.sentBy}` : ''}${t.at ? ` on ${new Date(t.at).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}. ${String(t.state).toUpperCase()}.` : String(d.payload.dupOf).replace(/<[^>]+>/g, '')
       out.set(id, {
-        id, kind: 'duplicate', ask: `Looks the same as another bill (same date, amount and items): ${String(d.payload.dupOf).replace(/<[^>]+>/g, '')}. Same bill sent twice?`,
-        choices: [{ value: `smd:${id}:d`, label: 'Duplicate, skip it' }, { value: `smd:${id}:r`, label: 'Real 2nd bill, record it' }],
+        id, kind: 'duplicate',
+        ask: `POSSIBLE DUPLICATE. NEW (just sent): ${bill.supplier || 'name not readable'} · ${bill.date || 'no date'} · ${rmx(bill.total)} · ${bill.invoice ? `Inv ${bill.invoice}` : 'no inv no.'}, sent by ${d.payload.sender?.name || 'staff'}. ` +
+          `EARLIER: ${earlier} Same date, same total, same items. Is it the same bill?`,
+        choices: [{ value: `smd:${id}:d`, label: 'Same bill: throw away NEW' }, { value: `smd:${id}:r`, label: 'Different delivery: record NEW' }],
       })
       continue
     }

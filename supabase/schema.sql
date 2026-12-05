@@ -775,3 +775,9 @@ create table if not exists pnl_month (
 );
 alter table pnl_month enable row level security;
 
+
+-- Scan result shown to staff (green recorded / amber waiting or check / red duplicate or error)
+-- and the earlier bill a duplicate matches.
+alter table documents add column if not exists scan_state text;
+alter table documents add column if not exists scan_note text;
+alter table documents add column if not exists twin jsonb;

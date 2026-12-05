@@ -120,6 +120,12 @@ export default async function Approvals() {
     console.error('[CFO] could not work out bill questions:', e)
     return new Map()
   })
+  // A possible duplicate shows both photos, NEW and EARLIER, side by side.
+  const sign = async (path?: string) => (path ? (await supabase.storage.from('vault').createSignedUrl(path, 3600)).data?.signedUrl : undefined)
+  const dupPics = new Map<number, { mine?: string; theirs?: string; link?: string }>()
+  await Promise.all(asking.filter(p => p.payload?.dupTwin && !p.payload?.dupOk).map(async p => {
+    dupPics.set(p.id, { mine: await sign(p.payload.storagePath), theirs: await sign(p.payload.dupTwin.storagePath), link: p.payload.dupTwin.driveLink })
+  }))
 
   return (
     <>
@@ -156,9 +162,18 @@ export default async function Approvals() {
           <p className="cap">These bills are not recorded yet. Answer here or in Telegram, whichever is easier. After each answer the bot asks the next question, or sends the Approve card (it shows up under Needs your YES after a refresh).</p>
           {asking.map(p => {
             const q = questions.get(p.id)
+            const pics = dupPics.get(p.id)
             return (
               <div className="agent-card" key={p.id}>
-                <p className="ac-name"><span>{describePayload(p.payload)}</span><span className="pill proposed">question open</span></p>
+                <p className="ac-name"><span>{describePayload(p.payload)}</span><span className={`pill ${q?.kind === 'duplicate' ? 'overdue' : 'proposed'}`}>{q?.kind === 'duplicate' ? 'possible duplicate' : 'question open'}</span></p>
+                {pics ? (
+                  <div className="twin-card wait" style={{ marginTop: 8 }}>
+                    <div className="twin-pics">
+                      <figure>{pics.mine ? <a href={pics.mine} target="_blank" rel="noreferrer"><img src={pics.mine} alt="New bill" /></a> : <span className="scan-pdf">No photo</span>}<figcaption>NEW</figcaption></figure>
+                      <figure>{pics.theirs ? <a href={pics.theirs} target="_blank" rel="noreferrer"><img src={pics.theirs} alt="Earlier bill" /></a> : pics.link ? <a className="scan-pdf" href={pics.link} target="_blank" rel="noreferrer">Open</a> : <span className="scan-pdf">No photo</span>}<figcaption>EARLIER</figcaption></figure>
+                    </div>
+                  </div>
+                ) : null}
                 <p className="ac-role">Sent {when(p.proposed_at)} · <b>expires {when(p.expires_at)}</b></p>
                 {q ? <DraftAnswer id={p.id} ask={q.ask} choices={q.choices} /> : <p className="ac-lastrun">Could not read the stock sheet just now. Refresh to try again.</p>}
               </div>

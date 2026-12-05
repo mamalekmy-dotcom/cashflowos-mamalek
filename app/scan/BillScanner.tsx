@@ -1,7 +1,7 @@
 'use client'
 import { useRef, useState } from 'react'
-import { Camera, CircleAlert, CircleCheck, FolderOpen } from 'lucide-react'
-import { STAGE_TEXT, useUploads } from '../_components/UploadCenter'
+import { Camera, FolderOpen } from 'lucide-react'
+import { BADGE, ResultIcon, STAGE_TEXT, TwinCard, tone, useUploads } from '../_components/UploadCenter'
 import { Spinner } from '../_components/PendingIcon'
 import { fingerprint, findCorners, loadPhoto, pagesToPdf, scanPage, warmScanner, type Page, type Pt } from './scanner'
 import CropScreen from './CropScreen'
@@ -150,10 +150,13 @@ export default function BillScanner() {
       {bills.length || uploads.jobs.length ? (
         <div className="scan-tray">
           {uploads.jobs.map(j => (
-            <div key={j.id} className={`scan-item${j.stage === 'done' ? ' done' : j.stage === 'failed' ? ' bad' : ' busy'}`}>
-              {j.preview ? <img src={j.preview} alt={j.label} /> : <span className="scan-pdf">PDF</span>}
+            <div key={j.id} className={`scan-item${j.stage === 'done' || j.stage === 'failed' ? ` res-${tone(j)}${j.twin ? ' wide' : ''}` : ' busy'}`}>
+              {j.twin ? <TwinCard j={j} /> : j.preview ? <img src={j.preview} alt={j.label} /> : <span className="scan-pdf">PDF</span>}
               {j.stage === 'done' || j.stage === 'failed' ? (
-                <p className="cap scan-msg">{j.stage === 'done' ? <CircleCheck size={15} strokeWidth={1.8} aria-hidden="true" /> : <CircleAlert size={15} strokeWidth={1.8} aria-hidden="true" />} {j.message}</p>
+                <>
+                  <span className={`up-badge ${tone(j)}`}><ResultIcon j={j} size={13} /> {BADGE[j.state ?? ''] ?? (j.stage === 'done' ? 'Sent' : 'Not sent')}</span>
+                  <p className="cap scan-msg">{j.message}</p>
+                </>
               ) : (
                 <p className="cap scan-msg"><Spinner size={14} /> {STAGE_TEXT[j.stage]}</p>
               )}

@@ -774,3 +774,22 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .confirm-row { display: grid; gap: 8px; background: rgba(169,83,63,.06); border: 1px solid rgba(169,83,63,.3); border-radius: 12px; padding: 10px 12px; margin: 6px 0; }
 .confirm-row .login-input { margin: 0; }
 .adj-row { flex-wrap: wrap; }
+
+/* Upload results: green recorded, amber waiting/checking, red duplicate or not recorded */
+.up-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; border-radius: 999px; padding: 2px 8px; margin: 4px 0 2px; }
+.up-badge.ok { background: rgba(46,125,80,.12); color: #2e7d50; }
+.up-badge.wait { background: rgba(196,132,29,.14); color: #9a6410; }
+.up-badge.bad { background: rgba(169,53,43,.12); color: #a9352b; }
+.qs-ico.ok { color: #2e7d50; } .qs-ico.wait { color: #c4841d; } .qs-ico.bad { color: #a9352b; }
+.scan-item.res-ok { outline: 2px solid rgba(46,125,80,.45); }
+.scan-item.res-wait { outline: 2px solid rgba(196,132,29,.55); }
+.scan-item.res-bad { outline: 2px solid rgba(169,53,43,.55); }
+.scan-item.wide { grid-column: 1 / -1; }
+.up-sum { margin: -4px 0 10px; }
+.twin-card { display: grid; gap: 6px; border-radius: 12px; padding: 8px; margin: 4px 0; }
+.twin-card.bad { background: rgba(169,53,43,.06); } .twin-card.wait { background: rgba(196,132,29,.08); } .twin-card.ok { background: rgba(46,125,80,.06); }
+.twin-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.twin-pics figure { margin: 0; text-align: center; }
+.twin-pics img, .twin-pics .scan-pdf { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.05); }
+.twin-pics figcaption { font-size: 11px; font-weight: 700; letter-spacing: .04em; margin-top: 2px; }
+.scan-status { display: block; margin-top: 3px; }

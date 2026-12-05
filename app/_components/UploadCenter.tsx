@@ -1,7 +1,7 @@
 'use client'
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { CircleAlert, CircleCheck } from 'lucide-react'
-import { scanDocument } from '@/app/scan/actions'
+import { CircleAlert, CircleCheck, Clock } from 'lucide-react'
+import { scanDocument, type ScanResult, type TwinView } from '@/app/scan/actions'
 import { Spinner } from './PendingIcon'
 
 // Bill uploads that keep going while staff move around the app. The Scan page hands
@@ -14,6 +14,42 @@ export type UploadJob = {
   label: string
   stage: 'waiting' | 'sending' | 'reading' | 'done' | 'failed'
   message?: string
+  state?: ScanResult['state']
+  twin?: TwinView
+}
+
+// Green: in the stock sheet. Amber: read fine, waiting for an owner (or the finance bot
+// is checking a possible duplicate). Red: duplicate or not recorded.
+export const tone = (j: UploadJob) => (j.state === 'recorded' ? 'ok' : j.state === 'waiting' || j.state === 'check' ? 'wait' : j.stage === 'done' && !j.state ? 'ok' : 'bad')
+export const BADGE: Record<string, string> = { recorded: 'Recorded', waiting: 'Waiting for owner', check: 'Finance bot checking', duplicate: 'Duplicate', error: 'Not recorded' }
+
+export function ResultIcon({ j, size = 15 }: { j: UploadJob; size?: number }) {
+  const t = tone(j)
+  return t === 'ok' ? <CircleCheck size={size} strokeWidth={1.8} aria-hidden="true" /> : t === 'wait' ? <Clock size={size} strokeWidth={1.8} aria-hidden="true" /> : <CircleAlert size={size} strokeWidth={1.8} aria-hidden="true" />
+}
+
+// The earlier bill a new one matches: who sent it, when, and both photos side by side.
+export function TwinCard({ j }: { j: UploadJob }) {
+  if (!j.twin) return null
+  const t = j.twin
+  return (
+    <div className={`twin-card ${tone(j)}`}>
+      <div className="twin-pics">
+        <figure>{j.preview ? <img src={j.preview} alt="New bill" /> : <span className="scan-pdf">PDF</span>}<figcaption>NEW</figcaption></figure>
+        <figure>
+          {t.photo ? <a href={t.photo} target="_blank" rel="noreferrer"><img src={t.photo} alt="Earlier bill" /></a>
+            : t.link ? <a className="scan-pdf" href={t.link} target="_blank" rel="noreferrer">Open</a>
+            : j.state === 'duplicate' && t.state.startsWith('same photo') && j.preview ? <img src={j.preview} alt="Earlier bill (same photo)" />
+            : <span className="scan-pdf">No photo</span>}
+          <figcaption>EARLIER</figcaption>
+        </figure>
+      </div>
+      <p className="cap" style={{ margin: 0 }}>
+        <strong>{t.label}</strong><br />
+        {t.sentBy || t.at ? <>Sent before{t.sentBy ? ` by ${t.sentBy}` : ''}{t.at ? `, ${t.at}` : ''} · </> : null}{t.state}
+      </p>
+    </div>
+  )
 }
 type Input = { id: string; preview: string | null; label: string; make: () => Promise<FormData> }
 type Ctx = { jobs: UploadJob[]; send: (items: Input[]) => void; busy: boolean }
@@ -44,16 +80,17 @@ export default function UploadCenter({ children }: { children: React.ReactNode }
       patch(item.id, { stage: 'sending' })
       // The server uploads and reads in one call; after a few seconds it's reading.
       const timer = setTimeout(() => patch(item.id, { stage: 'reading' }), 2500)
-      let res: { ok: boolean; message: string }
+      let res: ScanResult
       try {
         res = await scanDocument(await item.make())
       } catch {
-        res = { ok: false, message: 'Could not send. Check the connection and send it again.' }
+        res = { ok: false, state: 'error', message: 'Could not send. Check the connection and send it again.' }
       }
       clearTimeout(timer)
       const stage = res.ok ? 'done' as const : 'failed' as const
-      final.current[item.id] = { id: item.id, preview: item.preview, label: item.label, stage, message: res.message }
-      patch(item.id, { stage, message: res.message })
+      const done = { stage, message: res.message, state: res.state, twin: res.twin }
+      final.current[item.id] = { id: item.id, preview: item.preview, label: item.label, ...done }
+      patch(item.id, done)
     }
     running.current = false
     const ids = batch.current
@@ -92,15 +129,18 @@ export default function UploadCenter({ children }: { children: React.ReactNode }
         <div className="qs-backdrop" role="presentation" onClick={() => setPopup(null)}>
           <div className="qs-panel up-done" role="dialog" aria-modal="true" aria-label="Upload finished" onClick={e => e.stopPropagation()}>
             <p className="qs-title">
-              {popup.every(j => j.stage === 'done') ? `Done: ${popup.length} ${popup.length === 1 ? 'bill' : 'bills'} uploaded` : `Finished, ${popup.filter(j => j.stage !== 'done').length} need a look`}
+              {popup.every(j => j.state === 'recorded') ? `Done: ${popup.length} ${popup.length === 1 ? 'bill' : 'bills'} recorded` : `${popup.length} sent`}
+            </p>
+            <p className="cap up-sum">
+              {(['recorded', 'waiting', 'check', 'duplicate', 'error'] as const).map(s => [s, popup.filter(j => (j.state ?? (j.stage === 'done' ? 'waiting' : 'error')) === s).length] as const)
+                .filter(([, n]) => n).map(([s, n]) => `${n} ${BADGE[s].toLowerCase()}`).join(' · ')}
             </p>
             <div className="qs-list">
-              {popup.map(j => (
-                <div key={j.id} className="qs-row">
-                  <span className={`qs-ico${j.stage === 'done' ? ' ok' : ' bad'}`}>
-                    {j.stage === 'done' ? <CircleCheck size={20} strokeWidth={1.7} aria-hidden="true" /> : <CircleAlert size={20} strokeWidth={1.7} aria-hidden="true" />}
-                  </span>
-                  <span><strong>{j.label}</strong><span className="qs-sub">{j.message}</span></span>
+              {[...popup].sort((a, b) => ['bad', 'wait', 'ok'].indexOf(tone(a)) - ['bad', 'wait', 'ok'].indexOf(tone(b))).map(j => (
+                <div key={j.id} className="qs-row" style={{ flexWrap: 'wrap' }}>
+                  <span className={`qs-ico ${tone(j)}`}><ResultIcon j={j} size={20} /></span>
+                  <span style={{ flex: 1 }}><strong>{j.label}</strong> <span className={`up-badge ${tone(j)}`}>{BADGE[j.state ?? ''] ?? (j.stage === 'done' ? 'Sent' : 'Not sent')}</span><span className="qs-sub">{j.message}</span></span>
+                  {j.twin ? <div style={{ flexBasis: '100%' }}><TwinCard j={j} /></div> : null}
                 </div>
               ))}
             </div>

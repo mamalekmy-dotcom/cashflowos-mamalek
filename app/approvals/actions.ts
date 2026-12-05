@@ -11,7 +11,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { claim, executeClaimed, summarizeResult } from '@/lib/actions'
-import { editMessageReplyMarkup, sendMessage } from '@/lib/telegram'
+import { editMessageReplyMarkup, editMessageText, sendMessage } from '@/lib/telegram'
 import { logRun } from '@/lib/runs'
 import { getCurrentUser } from '@/lib/auth'
 import { accessLevel } from '@/lib/access'
@@ -29,6 +29,18 @@ async function approverId(id: number): Promise<number | null> {
   }
   return user.telegram_id ?? (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_CHAT_ID) : null)
 }
+// The Telegram card itself says what happened (its buttons go), so the chat never shows
+// an Approve card that was already decided in the app.
+async function markCard(row: any, stamp: string) {
+  if (!row.notify_chat_id || !row.notify_message_id) return
+  const who = (await getCurrentUser())?.name ?? 'owner'
+  const at = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+  const line = `${stamp} in the app by ${who} · ${at}`
+  if (typeof row.payload?.text === 'string') await editMessageText(row.notify_chat_id, row.notify_message_id, `${row.payload.text}
+
+<b>${line}</b>`)
+  else await editMessageReplyMarkup(row.notify_chat_id, row.notify_message_id)
+}
 // Strip the HTML tags summarizeResult() uses for Telegram, for a plain in-app toast.
 const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
 
@@ -40,8 +52,7 @@ export async function approveAction(id: number): Promise<{ ok: boolean; message:
   }
   // Keep the Telegram message in sync: strip its buttons + note the app decision.
   if (claimed.notify_chat_id && claimed.notify_message_id) {
-    await editMessageReplyMarkup(claimed.notify_chat_id, claimed.notify_message_id)
-    await sendMessage(claimed.notify_chat_id, 'Approved in the app ✅ — running…')
+    await markCard(claimed, '✅ APPROVED')
   }
   const outcome = await executeClaimed(claimed)
   if (claimed.notify_chat_id) {
@@ -65,8 +76,7 @@ export async function rejectAction(id: number): Promise<{ ok: boolean; message: 
     return { ok: false, message: 'Already handled — nothing changed.' }
   }
   if (claimed.notify_chat_id && claimed.notify_message_id) {
-    await editMessageReplyMarkup(claimed.notify_chat_id, claimed.notify_message_id)
-    await sendMessage(claimed.notify_chat_id, '❌ Rejected in the app — nothing was done.')
+    await markCard(claimed, '❌ REJECTED, nothing recorded,')
   }
   await logRun(claimed.agent_key, 'rejected', { action_id: id, by: decidedBy ?? 'app' })
   revalidatePath('/approvals')

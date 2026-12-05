@@ -2,13 +2,19 @@
 
 import { revalidatePath } from 'next/cache'
 import { requireTab } from '@/lib/auth'
+import { supabase } from '@/lib/supabase'
+import { editMessageReplyMarkup, sendWithButtons } from '@/lib/telegram'
 import { answerStockCategory, answerStockQuestion, resumeDraft } from '@/lib/stock-pipeline'
 
 // Answers a bill's question from the Approvals page, through the same functions as the
 // Telegram buttons. Owners only. The bot then asks the next question or sends the
 // Approve card, here and in Telegram.
 export async function answerDraft(value: string): Promise<{ ok: boolean; message: string }> {
-  await requireTab('/approvals') // bill questions: owners and managers
+  const user = await requireTab('/approvals') // bill questions: owners and managers
+  // The Telegram message holding this question: its buttons go, and a reply says it was
+  // answered here, so the chat never shows a question that's already done.
+  const id = Number(value.split(':')[1] ?? value.slice(6))
+  const { data: row } = await supabase.from('agent_actions').select('notify_chat_id, notify_message_id').eq('id', id).maybeSingle()
   try {
     let message: string
     if (/^sm[sid]:\d+:/.test(value)) {
@@ -21,6 +27,10 @@ export async function answerDraft(value: string): Promise<{ ok: boolean; message
       message = await resumeDraft(Number(value.slice(6)))
     } else {
       return { ok: false, message: 'Unknown answer.' }
+    }
+    if (row?.notify_chat_id && row?.notify_message_id) {
+      await editMessageReplyMarkup(row.notify_chat_id, row.notify_message_id)
+      await sendWithButtons(row.notify_chat_id, `✅ Answered in the app by ${(user as any)?.name ?? 'owner'}: ${message.replace(/</g, '&lt;')}`, [], row.notify_message_id)
     }
     revalidatePath('/approvals')
     return { ok: true, message }

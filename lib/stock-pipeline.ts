@@ -2,7 +2,7 @@ import 'server-only'
 import { randomUUID } from 'crypto'
 import { supabase } from './supabase'
 import { sendMessage, sendWithButtons, editMessageText, getFilePath, downloadFileBytes, type InlineKeyboard } from './telegram'
-import { propose, proposeAndNotify, approveRow, claim, markExecuted, runAutopilot, type ActionRow } from './actions'
+import { propose, proposeAndNotify, approveRow, claim, markExecuted, runAutopilot, attachNotify, type ActionRow } from './actions'
 import { todayISO, rm } from './records'
 import {
   NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, perUnit,
@@ -401,7 +401,7 @@ async function askDuplicate(id: number, draft: Draft, twin: Twin): Promise<void>
     { caption: `EARLIER (${twin.state})`, base64: theirs, mime: twin.mime || 'image/jpeg' },
   ]).catch(e => console.error('[CFO] duplicate photos failed:', e))
   const items = b.lines.length && twin.items ? `${b.lines.length} of ${twin.items} items ✓` : 'items not compared'
-  await sendWithButtons(
+  await askMsg(id, 
     chat,
     `⚠️ <b>POSSIBLE DUPLICATE, please check</b>\n\n` +
       `<b>NEW (just sent)</b>\n  ${esc(b.supplier || 'Shop name not readable')} · ${b.date ? shown(b.date) : 'no date'} · <b>${rm(b.total ?? 0)}</b> · ${b.invoice ? `Inv ${esc(b.invoice)}` : 'no inv no.'}\n` +
@@ -499,6 +499,13 @@ function card(supplier: string, bill: Bill, lines: (Bill['lines'][number] & { it
   return parts.join('\n')
 }
 
+// Sends a bill's question and remembers which Telegram message holds it, so an answer
+// given in the app can take its buttons away and say so in the chat.
+async function askMsg(id: number, chat: number, text: string, kb: InlineKeyboard, replyTo?: number): Promise<void> {
+  const msg = await sendWithButtons(chat, text, kb, replyTo)
+  if (msg) await attachNotify(id, chat, msg)
+}
+
 async function saveDraft(draft: Draft): Promise<number | null> {
   const row = await propose({ agentKey: 'stock-draft', idempotencyKey: `stockdraft:${randomUUID()}`, payload: draft, expiresInH: BILL_OPEN_H })
   if (!row) await sendMessage(draft.sender.chatId, '⚠️ I could not hold that receipt for checking. Please send it again.')
@@ -550,7 +557,7 @@ async function askSupplier(id: number, draft: Draft, ctx: Context): Promise<void
   }
   // Buttons carry the column, so a guess list that changes later can't pick the wrong one.
   const column = (name: string) => ctx.suppliers.find(s => s.name === name)?.col
-  await sendWithButtons(
+  await askMsg(id, 
     sender.approvalChat,
     `${aboutBill(draft)}\n\n🏷 New supplier: <b>${esc(bill.supplier || 'name not readable')}</b>. Which Purchase column is this?`,
     rows([
@@ -596,7 +603,7 @@ async function askItem(id: number, draft: Draft, ctx: Context, index: number): P
       : Promise.resolve([] as string[]),
   ])
   const guess = [...new Set([...usual, ...smart, ...candidates(line.text, names)])].slice(0, 6)
-  await sendWithButtons(
+  await askMsg(id, 
     draft.sender.approvalChat,
     `${aboutBill(draft)}
 
@@ -618,7 +625,7 @@ async function askItem(id: number, draft: Draft, ctx: Context, index: number): P
 async function askExpense(id: number, draft: Draft, others: { text: string; amount?: number | null }[]): Promise<void> {
   const sum = others.reduce((s, l) => s + (Number(l.amount) || 0), 0)
   const list = others.slice(0, 5).map(l => esc(l.text)).join(', ')
-  await sendWithButtons(
+  await askMsg(id, 
     draft.sender.approvalChat,
     `${aboutBill(draft)}
 
@@ -667,7 +674,7 @@ export async function answerTypedRow(id: number, index: number, typed: string): 
     return `Saved: ${line.text} is ${close[0]}. I will remember this.`
   }
   if (!close.length) return `No stock row looks like "${typed}". Type another part of the name, or add the row to the sheet and resend the bill.`
-  await sendWithButtons(
+  await askMsg(id, 
     draft.sender.approvalChat,
     `${aboutBill(draft)}
 

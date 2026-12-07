@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { getCurrentUser } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import { readImage } from '@/lib/vision'
-import { readScannedBill, runScanPipeline, type ScanState, type Twin } from '@/lib/stock-pipeline'
+import { confirmAmounts, proposeFix, readScannedBill, runScanPipeline, type AmountLine, type ScanState, type Twin } from '@/lib/stock-pipeline'
 import { rememberFile, seenBefore } from '@/lib/seen-files'
 import { billToDrive } from '@/lib/invoice-drive'
 
@@ -133,4 +133,41 @@ export async function submitClaim(amount: number, note: string, date: string): P
   revalidatePath('/scan')
   revalidatePath('/docs')
   return { ok: true, message: 'Claim sent to the owners.' }
+}
+
+// Who may check or fix a scanned bill's numbers: whoever scanned it, or an owner or manager.
+async function mayTouch(scanDocId: unknown): Promise<{ name: string; role: string } | null> {
+  const user = await getCurrentUser()
+  if (!user) return null
+  if (user.role === 'owner' || user.role === 'manager') return user
+  if (!scanDocId) return null
+  const { data } = await supabase.from('documents').select('created_by').eq('id', Number(scanDocId)).maybeSingle()
+  return data?.created_by === user.id ? user : null
+}
+
+// A handwritten bill's numbers, checked against the paper. `edit` null means "Correct".
+export async function checkAmounts(draftId: number, edit: { lines: AmountLine[]; total: number } | null): Promise<ScanResult> {
+  const { data: row } = await supabase.from('agent_actions').select('payload').eq('id', draftId).eq('agent_key', 'stock-draft').maybeSingle()
+  const user = await mayTouch(row?.payload?.scanDocId)
+  if (!user) return { ok: false, state: 'error', message: 'Only the person who scanned it, or an owner, can check it.' }
+  const res = await confirmAmounts(draftId, edit, user.name).catch(e => {
+    console.error('[CFO] amount check failed:', e)
+    return { state: 'error' as const, text: 'The stock sheet is busy. Nothing changed, try again in a minute.' }
+  })
+  revalidatePath('/scan')
+  return { ok: res.state !== 'error', state: res.state, message: res.text }
+}
+
+// A recorded bill with a wrong amount: sent to an owner to approve (an owner's own fix
+// goes straight in).
+export async function askFix(receiptId: number, lines: AmountLine[], total: number, reason: string): Promise<Result> {
+  const { data: row } = await supabase.from('agent_actions').select('payload').eq('id', receiptId).eq('agent_key', 'stock-receipt').maybeSingle()
+  const user = await mayTouch(row?.payload?.scanDocId)
+  if (!user) return { ok: false, message: 'Only the person who scanned it, or an owner, can fix it.' }
+  const res = await proposeFix({ receiptId, lines, total, reason, by: user.name, owner: user.role === 'owner' }).catch(e => {
+    console.error('[CFO] fix failed:', e)
+    return { ok: false, message: 'Could not save the fix. Try again.' }
+  })
+  revalidatePath('/scan')
+  return res
 }

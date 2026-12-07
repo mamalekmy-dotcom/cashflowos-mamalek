@@ -5,12 +5,13 @@ import { supabase } from '@/lib/supabase'
 import { NOT_STOCK } from '@/lib/stock-logic'
 import BillScanner from './BillScanner'
 import AutoRefresh from '../_components/AutoRefresh'
+import AmountForm from './AmountForm'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60 // reading a bill and asking the owner takes a few seconds
 
 type Line = { text: string; item?: string; qty: number | null; unit: string; amount: number | null }
-type Flow = { agent_key: string; status: string; payload: any; result: any; proposed_at: string; expires_at: string; decided_at: string | null; approver_chat_id: number | null }
+type Flow = { id: number; agent_key: string; status: string; payload: any; result: any; proposed_at: string; expires_at: string; decided_at: string | null; approver_chat_id: number | null }
 const when = (at: string) => new Date(at).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 // Where a scan is up to, in three colours: green recorded, amber waiting (or the finance
@@ -28,6 +29,7 @@ function scanStatus(d: { status: string; scan_state: string | null; scan_note: s
       if (f.status === 'rejected') return { tone: 'bad', text: 'Rejected by owner' }
     }
     if (f.agent_key === 'stock-draft' && f.status === 'proposed') {
+      if (f.payload?.amountAsk && !f.payload?.amountOk) return { tone: 'wait', text: 'Check the numbers' }
       return f.payload?.dupOf && !f.payload?.dupOk ? { tone: 'wait', text: 'Finance bot checking: maybe sent twice' } : { tone: 'wait', text: 'Waiting for owner' }
     }
   }
@@ -52,7 +54,7 @@ export default async function Scan() {
   // The newest stock step for each scan: a question still open, or the Approve card.
   const ids = (data ?? []).map(d => String(d.id))
   const { data: flows } = ids.length
-    ? await supabase.from('agent_actions').select('agent_key, status, payload, result, proposed_at, expires_at, decided_at, approver_chat_id')
+    ? await supabase.from('agent_actions').select('id, agent_key, status, payload, result, proposed_at, expires_at, decided_at, approver_chat_id')
       .in('agent_key', ['stock-draft', 'stock-receipt']).in('payload->>scanDocId', ids)
       .order('proposed_at', { ascending: true })
     : { data: [] }
@@ -68,6 +70,15 @@ export default async function Scan() {
   for (const f of (flows ?? []) as Flow[]) latest.set(String(f.payload?.scanDocId), f)
   const shown = new Map((data ?? []).map(d => [d.id, scanStatus(d as any, latest.get(String(d.id)))]))
   const anyWaiting = [...shown.values()].some(s => s.tone === 'wait')
+  // Fixes asked for and still waiting for an owner, by recorded bill.
+  const receiptIds = [...latest.values()].filter(f => f.agent_key === 'stock-receipt' && f.status === 'executed').map(f => String(f.id))
+  const { data: fixRows } = receiptIds.length
+    ? await supabase.from('agent_actions').select('payload').eq('agent_key', 'stock-fix').eq('status', 'proposed')
+      .gt('expires_at', new Date().toISOString()).in('payload->>receiptId', receiptIds)
+    : { data: [] }
+  const fixWaiting = new Map(((fixRows ?? []) as { payload: any }[]).map(r => [Number(r.payload.receiptId), r.payload]))
+  const isBoss = user.role === 'owner' || user.role === 'manager'
+  const formLines = (ls: any[]) => ls.map(l => ({ label: l.item && l.item !== NOT_STOCK ? l.item : l.text, unit: l.unit ?? '', qty: l.qty ?? null, price: l.price ?? null, amount: l.amount ?? null }))
 
   return (
     <>
@@ -105,7 +116,15 @@ export default async function Scan() {
                   <td data-label="Status"><span className={`up-badge ${st.tone}`}>{st.text}</span>
                     {st.tone !== 'ok' && (d as any).scan_note ? <span className="cap scan-status">{(d as any).scan_note}</span> : null}
                     {twin && st.tone !== 'ok' ? <span className="cap scan-status">Earlier: {twin.label}{twin.sentBy ? `, by ${twin.sentBy}` : ''}{twin.at ? `, ${when(twin.at)}` : ''}</span> : null}
-                    {recordedBy(flow) ? <span className="cap" style={{ display: 'block', marginTop: 3 }}>{recordedBy(flow)}{flow?.decided_at ? ` · ${when(flow.decided_at)}` : ''}</span> : null}</td>
+                    {recordedBy(flow) ? <span className="cap" style={{ display: 'block', marginTop: 3 }}>{recordedBy(flow)}{flow?.decided_at ? ` · ${when(flow.decided_at)}` : ''}</span> : null}
+                    {flow?.payload?.fixes?.length ? <span className="cap scan-status">Fixed: was {rm(Number(flow.payload.fixes[0].from))}, by {flow.payload.fixes[flow.payload.fixes.length - 1].by}</span> : null}
+                    {flow && fixWaiting.has(flow.id) ? <span className="cap scan-status">Fix asked: {rm(Number(fixWaiting.get(flow.id).to))}, waiting for the owner</span> : null}
+                    {flow?.agent_key === 'stock-draft' && flow.status === 'proposed' && flow.payload?.amountAsk && !flow.payload?.amountOk && (isBoss || d.created_by === user.id)
+                      ? <AmountForm mode="check" id={flow.id} lines={formLines(flow.payload.bill?.lines ?? [])} total={flow.payload.bill?.total ?? null} />
+                      : null}
+                    {st.tone === 'ok' && flow?.agent_key === 'stock-receipt' && !fixWaiting.has(flow.id) && (isBoss || d.created_by === user.id)
+                      ? <AmountForm mode="fix" id={flow.id} lines={formLines(flow.payload.lines ?? [])} total={flow.payload.total ?? null} owner={user.role === 'owner'} />
+                      : null}</td>
                 </tr>
               )
             })}

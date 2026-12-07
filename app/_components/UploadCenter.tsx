@@ -20,8 +20,8 @@ export type UploadJob = {
 
 // Green: in the stock sheet. Amber: read fine, waiting for an owner (or the finance bot
 // is checking a possible duplicate). Red: duplicate or not recorded.
-export const tone = (j: UploadJob) => (j.state === 'recorded' ? 'ok' : j.state === 'waiting' || j.state === 'check' ? 'wait' : j.stage === 'done' && !j.state ? 'ok' : 'bad')
-export const BADGE: Record<string, string> = { recorded: 'Recorded', waiting: 'Waiting for owner', check: 'Finance bot checking', duplicate: 'Duplicate', error: 'Not recorded' }
+export const tone = (j: UploadJob) => (j.state === 'recorded' ? 'ok' : j.state === 'waiting' || j.state === 'check' || j.state === 'confirm' ? 'wait' : j.stage === 'done' && !j.state ? 'ok' : 'bad')
+export const BADGE: Record<string, string> = { recorded: 'Recorded', waiting: 'Waiting for owner', check: 'Finance bot checking', confirm: 'Check the numbers', duplicate: 'Duplicate', error: 'Not recorded' }
 
 export function ResultIcon({ j, size = 15 }: { j: UploadJob; size?: number }) {
   const t = tone(j)
@@ -132,7 +132,7 @@ export default function UploadCenter({ children }: { children: React.ReactNode }
               {popup.every(j => j.state === 'recorded') ? `Done: ${popup.length} ${popup.length === 1 ? 'bill' : 'bills'} recorded` : `${popup.length} sent`}
             </p>
             <p className="cap up-sum">
-              {(['recorded', 'waiting', 'check', 'duplicate', 'error'] as const).map(s => [s, popup.filter(j => (j.state ?? (j.stage === 'done' ? 'waiting' : 'error')) === s).length] as const)
+              {(['recorded', 'waiting', 'check', 'confirm', 'duplicate', 'error'] as const).map(s => [s, popup.filter(j => (j.state ?? (j.stage === 'done' ? 'waiting' : 'error')) === s).length] as const)
                 .filter(([, n]) => n).map(([s, n]) => `${n} ${BADGE[s].toLowerCase()}`).join(' · ')}
             </p>
             <div className="qs-list">

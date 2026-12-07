@@ -33,7 +33,7 @@ export async function attentionItems(today: string, food: MonthFood[]): Promise<
   // ---- Bills
   await safe(async () => {
     const { data } = await supabase.from('agent_actions').select('agent_key, expires_at')
-      .eq('status', 'proposed').in('agent_key', ['stock-receipt', 'stock-draft', 'expense', 'vault', 'stock-price']).gt('expires_at', nowIso)
+      .eq('status', 'proposed').in('agent_key', ['stock-receipt', 'stock-draft', 'expense', 'vault', 'stock-price', 'stock-fix']).gt('expires_at', nowIso)
     const rows = data ?? []
     const cards = rows.filter(r => r.agent_key !== 'stock-draft' && r.agent_key !== 'stock-price').length
     const questions = rows.filter(r => r.agent_key === 'stock-draft').length

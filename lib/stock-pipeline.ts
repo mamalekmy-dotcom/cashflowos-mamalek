@@ -24,7 +24,12 @@ type Sender = { chatId: number; approvalChat: number; name: string; fromId: unkn
 // A Telegram bill carries its fileId and message; a Scan bill its file in the vault bucket.
 // `expense` is the Management Report category for the bill's Others lines, once picked.
 // `dupOf` is the look-alike bill the owner is asked about; `dupOk` once they say it's a real second bill.
-type Draft = { bill: Bill; fileId?: string; storagePath?: string; scanDocId?: number; mime: string; sender: Sender; msg?: any; expense?: string; dupOf?: string; dupTwin?: Twin; dupOk?: boolean; driveId?: string; driveLink?: string; autoAdded?: boolean }
+// `amountAsk`: a handwritten bill waiting for whoever scanned it to check the numbers;
+// `amountOk` once checked, `amountEdited` + `amountWas` when they typed different ones.
+type Draft = {
+  bill: Bill; fileId?: string; storagePath?: string; scanDocId?: number; mime: string; sender: Sender; msg?: any; expense?: string; dupOf?: string; dupTwin?: Twin; dupOk?: boolean; driveId?: string; driveLink?: string; autoAdded?: boolean
+  amountAsk?: boolean; amountOk?: boolean; amountEdited?: boolean; amountWas?: number | null; amountBy?: string
+}
 
 // The earlier bill a new one matches, with where its photo is, so staff and owners can
 // see both side by side.
@@ -34,7 +39,7 @@ export type Twin = {
 }
 // What happened to a bill, for whoever sent it: green recorded, amber waiting or check,
 // red duplicate or error.
-export type ScanState = 'recorded' | 'waiting' | 'check' | 'duplicate' | 'error'
+export type ScanState = 'recorded' | 'waiting' | 'check' | 'confirm' | 'duplicate' | 'error'
 export type Outcome = { state: ScanState; text: string; twin?: Twin }
 const out = (state: ScanState, text: string, twin?: Twin): Outcome => ({ state, text, twin })
 const whenKL = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -165,6 +170,17 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
     return out('error', "Couldn't read the items or total. Nothing was recorded. Take the photo again, showing the whole bill.")
   }
 
+  // Handwritten numbers are the easiest to misread (2 × 28.05 for 2 × 28). A bill from the
+  // Scan page waits for whoever scanned it to check them against the paper. A Telegram
+  // photo goes to the owner's Approve card with a warning instead (see problems below).
+  if (bill.handwritten && draft.scanDocId && !draft.amountOk) {
+    draft.amountAsk = true
+    const id = draftId ?? (await saveDraft(draft))
+    if (id && draftId) await supabase.from('agent_actions').update({ payload: draft }).eq('id', id).eq('status', 'proposed')
+    if (!id) return out('error', 'Could not hold this bill for checking. Send it again.')
+    return out('confirm', `Handwritten bill: please check the numbers. The bot read ${readOut(bill)}. Check it in the list below: tap Correct, or change the numbers.`)
+  }
+
   // Into Drive as soon as it's read (STOCK COUNT › Suppliers Invoices <year> › supplier › month).
   if (!draft.driveId) {
     const base64 = await draftBase64(draft)
@@ -252,6 +268,8 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
 
   const spikes = spikesIn(lines, ctx.log, bill.date)
   const problems = billProblems(bill, today)
+  if (bill.handwritten && !draft.amountOk) problems.push('handwritten bill: check the numbers against the photo')
+  if (draft.amountEdited) problems.push(`numbers typed by ${draft.amountBy || sender.name}; the bot had read ${rm(draft.amountWas ?? 0)}`)
   const text = card(supplier, bill, lines, spikes, problems, ctx, draft)
   const sheetPrices = offSheetPrice(lines, ctx)
   const payload = {
@@ -705,6 +723,7 @@ async function loadDraft(id: number): Promise<ActionRow | null> {
 export async function answerStockQuestion(data: string): Promise<{ toast: string; notStock?: any }> {
   const [verb, idStr, a, b] = data.split(':')
   const id = Number(idStr)
+  if (verb === 'smk') return { toast: (await confirmAmounts(id, null, 'owner')).text }
   const row = await loadDraft(id)
   if (!row) return { toast: 'Already handled.' }
   const draft = row.payload as Draft
@@ -886,14 +905,141 @@ export async function undoBill(id: number): Promise<string> {
   if (row.result?.removed) return 'Already undone.'
   const p = row.payload ?? {}
   const res = await removeReceipt(p.key)
+  await dropAppCopies(p)
+  await dropFromDrive(p.driveId)
+  await supabase.from('agent_actions').update({ result: { ...row.result, removed: true, removedAt: new Date().toISOString() } }).eq('id', id)
+  return `↩️ Undone: ${p.printed || p.supplier} ${rm(Number(p.total) || 0)}${res.removed ? '' : ' (it was not in the stock sheet)'}. Send the bill again if it needs recording.`
+}
+
+// The app's own copies of a recorded bill: its purchase, stock lines and Others expense.
+async function dropAppCopies(p: any): Promise<void> {
   const { data: buy } = await supabase.from('purchases').select('id').eq('purchase_date', p.date).eq('supplier', p.supplier).eq('amount', Number(p.total) || 0).limit(1)
   if (buy?.[0]) await supabase.from('purchases').delete().eq('id', buy[0].id)
   for (const l of (p.lines ?? []).filter((x: any) => x.item && x.item !== NOT_STOCK)) {
     const { data: sd } = await supabase.from('stock_daily').select('id').eq('stock_date', p.date).eq('item', l.item).eq('qty', Number(l.qty) || 0).limit(1)
     if (sd?.[0]) await supabase.from('stock_daily').delete().eq('id', sd[0].id)
   }
-  await supabase.from('records').update({ status: 'reversed' }).eq('meta->>key', p.key).eq('meta->>source', 'stock-others')
-  await dropFromDrive(p.driveId)
-  await supabase.from('agent_actions').update({ result: { ...row.result, removed: true, removedAt: new Date().toISOString() } }).eq('id', id)
-  return `↩️ Undone: ${p.printed || p.supplier} ${rm(Number(p.total) || 0)}${res.removed ? '' : ' (it was not in the stock sheet)'}. Send the bill again if it needs recording.`
+  await supabase.from('records').update({ status: 'reversed' }).eq('meta->>key', p.key).eq('meta->>source', 'stock-others').neq('status', 'reversed')
+}
+
+// ---------------------------------------------------------------- checking and fixing amounts
+const money = (n: unknown) => (Number(n) || 0).toFixed(2)
+// "2 TONG × RM28.05 = RM56.10, total RM56.10": what the bot read, for whoever checks it.
+function readOut(bill: Bill): string {
+  const lines = bill.lines.map(l => `${l.text}: ${l.qty ?? '?'}${l.unit ? ` ${l.unit}` : ''} × RM${l.price != null ? money(l.price) : '?'} = RM${l.amount != null ? money(l.amount) : '?'}`)
+  return `${lines.join('; ')}. Total RM${money(bill.total)}`
+}
+
+export type AmountLine = { qty: number | null; price: number | null; amount: number | null }
+const round2 = (n: number) => Math.round(n * 100) / 100
+const cleanNum = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) && n >= 0 && n < 1_000_000 ? round2(n) : null
+}
+const sameNum = (a: unknown, b: unknown) => (a == null && b == null) || (a != null && b != null && Math.abs(Number(a) - Number(b)) < 0.005)
+
+// Staff (or an owner) checked a handwritten bill's numbers on the Scan page. With no
+// edits they were right; with edits the typed numbers replace the read ones, and the bill
+// goes to the owner's Approve card instead of straight in.
+export async function confirmAmounts(id: number, edit: { lines: AmountLine[]; total: number } | null, by: string): Promise<Outcome> {
+  const row = await loadDraft(id)
+  if (!row || row.agent_key !== 'stock-draft') return out('error', 'This bill was already handled.')
+  const draft = row.payload as Draft
+  if (!draft.amountAsk || draft.amountOk) return out('waiting', 'Already checked.')
+  const bill = draft.bill
+  if (edit) {
+    if (edit.lines.length !== bill.lines.length) return out('error', 'The bill changed. Refresh the page and try again.')
+    const total = cleanNum(edit.total)
+    if (!total) return out('error', 'Type the bill total.')
+    const was = bill.total
+    let changed = !sameNum(total, bill.total)
+    bill.lines = bill.lines.map((l, i) => {
+      const e = edit.lines[i]
+      const next = { ...l, qty: cleanNum(e.qty), price: cleanNum(e.price), amount: cleanNum(e.amount) }
+      if (!sameNum(next.qty, l.qty) || !sameNum(next.price, l.price) || !sameNum(next.amount, l.amount)) changed = true
+      return next
+    })
+    bill.total = total
+    if (changed) {
+      draft.amountEdited = true
+      draft.amountWas = was
+    }
+  }
+  draft.amountOk = true
+  draft.amountBy = by
+  await supabase.from('agent_actions').update({ payload: draft }).eq('id', id).eq('status', 'proposed')
+  if (draft.scanDocId) await supabase.from('documents').update({ amount: bill.total }).eq('id', draft.scanDocId)
+  const result = await advance(draft, id)
+  if (draft.scanDocId) {
+    await supabase.from('documents').update({
+      scan_state: result.state, scan_note: result.text,
+      ...(result.state === 'duplicate' ? { status: 'rejected', note: result.text } : {}),
+    }).eq('id', draft.scanDocId)
+  }
+  return result
+}
+
+// A recorded bill with a wrong amount: whoever sent it asks, an owner approves (an owner's
+// own fix goes straight in). The fix takes the old numbers out of the stock sheet and the
+// app, then writes the right ones under the same bill, photo and Drive file.
+export async function proposeFix(args: { receiptId: number; lines: AmountLine[]; total: number; reason: string; by: string; owner: boolean }): Promise<{ ok: boolean; message: string }> {
+  const { data: row } = await supabase.from('agent_actions').select('id, status, payload, result').eq('id', args.receiptId).eq('agent_key', 'stock-receipt').maybeSingle()
+  if (!row || row.status !== 'executed' || row.result?.kind !== 'stock_receipt' || row.result?.removed) return { ok: false, message: 'This bill is not recorded any more, so there is nothing to fix.' }
+  const p = row.payload ?? {}
+  const locked = p.date ? await lockedReason(ymOf(p.date)) : null
+  if (locked) return { ok: false, message: `${locked}. Tell Eric the right amount instead.` }
+  const old: any[] = p.lines ?? []
+  if (args.lines.length !== old.length) return { ok: false, message: 'The bill changed. Refresh the page and try again.' }
+  const total = cleanNum(args.total)
+  if (!total) return { ok: false, message: 'Type the right bill total.' }
+  const reason = args.reason.trim().slice(0, 300)
+  if (!reason) return { ok: false, message: 'Say why it is wrong (e.g. "bill says RM56").' }
+  const lines = old.map((l, i) => ({ ...l, qty: cleanNum(args.lines[i].qty), price: cleanNum(args.lines[i].price), amount: cleanNum(args.lines[i].amount) }))
+  const changed = !sameNum(total, p.total) || lines.some((l, i) => !sameNum(l.qty, old[i].qty) || !sameNum(l.price, old[i].price) || !sameNum(l.amount, old[i].amount))
+  if (!changed) return { ok: false, message: 'Nothing changed.' }
+  const { data: open } = await supabase.from('agent_actions').select('id').eq('agent_key', 'stock-fix').eq('status', 'proposed')
+    .eq('payload->>receiptId', String(args.receiptId)).gt('expires_at', new Date().toISOString()).limit(1)
+  if (open?.length) return { ok: false, message: 'A fix for this bill is already waiting for the owner.' }
+
+  const name = p.printed || p.supplier
+  const lineText = (l: any) => `${l.qty ?? '?'} × RM${l.price != null ? money(l.price) : '?'} = RM${l.amount != null ? money(l.amount) : '?'}`
+  const text = [
+    `✏️ <b>Fix bill amount</b> · asked by ${esc(args.by)}`,
+    `${esc(name)} · ${p.date ? shown(p.date) : 'no date'} · ${esc(p.invoice || 'no invoice no.')} · sent by ${esc(p.sentBy || 'staff')}`,
+    `Was <b>${rm(Number(p.total) || 0)}</b> → now <b>${rm(total)}</b>`,
+    ...lines.map((l, i) => `• ${esc(l.item && l.item !== NOT_STOCK ? l.item : l.text)}: ${lineText(old[i])} → <b>${lineText(l)}</b>`),
+    `Why: ${esc(reason)}`,
+    p.driveLink ? `📷 <a href="${p.driveLink}">Bill photo</a>` : '',
+    '',
+    'Approve changes the stock sheet, the app and the P&L to the new numbers.',
+  ].filter(x => x !== '').join('\n')
+  const payload = { text, receiptId: args.receiptId, scanDocId: p.scanDocId, from: Number(p.total) || 0, to: total, lines, reason, by: args.by }
+
+  if (args.owner) {
+    const done = await runAutopilot('stock-fix', { ...payload, idempotencyKey: `stockfix:${args.receiptId}:${randomUUID()}` })
+    return done ? { ok: true, message: `Fixed: ${name} is now ${rm(total)} in the stock sheet and the app.` } : { ok: false, message: 'Could not fix it. The stock sheet may be busy, try again.' }
+  }
+  const owner = process.env.OWNER_CHAT_ID?.trim()
+  if (!owner) return { ok: false, message: 'No owner chat is set up.' }
+  const sent = await proposeAndNotify({ agentKey: 'stock-fix', idempotencyKey: `stockfix:${args.receiptId}:${randomUUID()}`, payload, chatId: owner, text, expiresInH: BILL_OPEN_H })
+  return sent ? { ok: true, message: `Sent to the owner: ${rm(Number(p.total) || 0)} → ${rm(total)}. It changes once they approve.` } : { ok: false, message: 'Could not send it to the owner. Try again.' }
+}
+
+// Executor for an approved fix.
+export async function fixBill(f: any) {
+  const { data: row } = await supabase.from('agent_actions').select('id, status, payload, result').eq('id', f.receiptId).eq('agent_key', 'stock-receipt').maybeSingle()
+  if (!row || row.status !== 'executed' || row.result?.removed) throw new Error('That bill is not recorded any more.')
+  const p = row.payload ?? {}
+  const locked = p.date ? await lockedReason(ymOf(p.date)) : null
+  if (locked) throw new Error(`${locked}: not changed. Give the paper bill to Eric.`)
+  await removeReceipt(p.key)
+  await dropAppCopies(p)
+  const next = { ...p, lines: f.lines, total: f.to, spikes: [] }
+  const res = await recordReceipt(next)
+  if (res.kind !== 'stock_receipt') throw new Error('The stock sheet still had the old bill. Nothing changed.')
+  const fixes = [...(p.fixes ?? []), { from: f.from, to: f.to, by: f.by, reason: f.reason, at: new Date().toISOString(), oldLines: p.lines }]
+  await supabase.from('agent_actions').update({ payload: { ...next, spikes: p.spikes ?? [], fixes } }).eq('id', row.id)
+  if (p.scanDocId) await supabase.from('documents').update({ amount: f.to }).eq('id', p.scanDocId)
+  return { kind: 'stock_fixed', supplier: p.printed || p.supplier, from: f.from, to: f.to }
 }

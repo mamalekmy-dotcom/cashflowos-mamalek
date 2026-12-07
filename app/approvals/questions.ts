@@ -17,7 +17,7 @@ export async function answerDraft(value: string): Promise<{ ok: boolean; message
   const { data: row } = await supabase.from('agent_actions').select('notify_chat_id, notify_message_id').eq('id', id).maybeSingle()
   try {
     let message: string
-    if (/^sm[sid]:\d+:/.test(value)) {
+    if (/^sm[sid]:\d+:/.test(value) || /^smk:\d+$/.test(value)) {
       const res = await answerStockQuestion(value)
       message = res.notStock ? 'Marked as not a stock purchase.' : res.toast
     } else if (/^sxc:\d+:/.test(value)) {

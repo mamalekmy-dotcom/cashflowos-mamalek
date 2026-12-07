@@ -12,7 +12,7 @@ import { todayISO } from './records'
 export type Choice = { value: string; label: string; top?: boolean; quick?: boolean }
 export type DraftQuestion = {
   id: number
-  kind: 'duplicate' | 'supplier' | 'item' | 'expense' | 'ready'
+  kind: 'duplicate' | 'amount' | 'supplier' | 'item' | 'expense' | 'ready'
   ask: string
   choices: Choice[]
 }
@@ -30,6 +30,15 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
     if (!bill) continue
     const ctx = ctxs.get(ymOf(bill.date || todayISO()))!
     const id = d.id
+    if (d.payload.amountAsk && !d.payload.amountOk) {
+      const read = (bill.lines ?? []).map((l: any) => `${l.text}: ${l.qty ?? '?'} × RM${l.price ?? '?'} = RM${l.amount ?? '?'}`).join('; ')
+      out.set(id, {
+        id, kind: 'amount',
+        ask: `Handwritten bill, waiting for ${d.payload.sender?.name || 'staff'} to check the numbers on the Scan page. The bot read: ${read}. Total RM${bill.total ?? '?'}. Check the photo: are these right?`,
+        choices: [{ value: `smk:${id}`, label: 'Numbers are right, carry on' }],
+      })
+      continue
+    }
     if (d.payload.dupOf && !d.payload.dupOk) {
       const t = d.payload.dupTwin
       const rmx = (n: unknown) => `RM ${(Number(n) || 0).toFixed(2)}`

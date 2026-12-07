@@ -171,6 +171,7 @@ export function summarizeResult(result: any): string {
       `📝 Draft for ${esc(result.to || 'you')}. Copy and send it yourself, nothing was sent:\n\n${esc(result.text)}`
   }
   if (result.kind === 'stock_duplicate') return `📁 ${result.supplier} ${result.invoice} was already recorded, so I added nothing.`
+  if (result.kind === 'stock_fixed') return `✅ Fixed ${result.supplier}: ${rm(result.from)} → ${rm(result.to)}. Stock sheet and app updated.`
   if (result.kind === 'stock_price') return `✅ ${result.item} price changed from ${result.from} to ${result.to} in ${result.tab}.`
   return 'Done ✅'
 }

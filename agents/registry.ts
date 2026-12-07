@@ -328,6 +328,8 @@ export const EXECUTORS: Record<string, Executor> = {
   // Supplier bills to the stock sheet, and the price change a spike alert asks about.
   'stock-receipt': (p) => import('@/lib/stock-pipeline').then(m => m.recordReceipt(p)),
   'stock-price': (p) => import('@/lib/stock-pipeline').then(m => m.changePrice(p)),
+  // A wrong amount on a recorded bill, put right after an owner approves.
+  'stock-fix': (p) => import('@/lib/stock-pipeline').then(m => m.fixBill(p)),
   // AI C-Suite heads — a task + a draft, never a send.
   'finance-head': (p) => taskAndDraft('finance-head', p),
   'ops-head': (p) => taskAndDraft('ops-head', p),

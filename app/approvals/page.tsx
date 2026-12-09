@@ -175,7 +175,7 @@ export default async function Approvals() {
                   </div>
                 ) : null}
                 <p className="ac-role">Sent {when(p.proposed_at)} · <b>expires {when(p.expires_at)}</b></p>
-                {q ? <DraftAnswer id={p.id} ask={q.ask} choices={q.choices} /> : <p className="ac-lastrun">Could not read the stock sheet just now. Refresh to try again.</p>}
+                {q ? <DraftAnswer id={p.id} ask={q.ask} choices={q.choices} newItem={q.newItem} /> : <p className="ac-lastrun">Could not read the stock sheet just now. Refresh to try again.</p>}
               </div>
             )
           })}

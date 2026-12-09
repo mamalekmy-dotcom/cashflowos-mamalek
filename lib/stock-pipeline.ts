@@ -8,7 +8,7 @@ import {
   NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, perUnit,
   type Bill, type Context, type Spike,
 } from './stock-logic'
-import { sheetContext, addAlias, addSupplierColumn, setPrice, writeReceipt, removeReceipt, stockConfigured } from './stock-sheet'
+import { sheetContext, addAlias, addItemRow, addSupplierColumn, setPrice, writeReceipt, removeReceipt, stockConfigured } from './stock-sheet'
 import { lockedReason } from './bill-safety'
 import { categories, categoryKeyboard, habitFor, rememberHabit } from './expenses'
 import { alertIfAiDown } from './notify'
@@ -788,6 +788,27 @@ export async function answerStockQuestion(data: string): Promise<{ toast: string
   }
   await advance(draft, id)
   return { toast: 'Saved. I will remember this.' }
+}
+
+// The owner adds a stock item the sheet doesn't have yet (Approvals page): a new row in
+// the stock tab, the bill line remembered as that item, then the bill carries on.
+export async function answerNewItem(id: number, index: number, item: { name: string; section: string; uom: string; price: number; volume: number | string }): Promise<{ toast: string }> {
+  const row = await loadDraft(id)
+  if (!row) return { toast: 'Already handled.' }
+  const draft = row.payload as Draft
+  const line = draft.bill.lines[index]
+  if (!line) return { toast: 'Unknown line.' }
+  const name = item.name.replace(/\s+/g, ' ').trim().toUpperCase()
+  if (!name) return { toast: 'Type the item name.' }
+  if (!item.section) return { toast: 'Pick a section.' }
+  if (!Number.isFinite(item.price) || item.price < 0) return { toast: 'Type the price as a number.' }
+  const ym = ymOf(draft.bill.date || todayISO())
+  const ctx = await sheetContext(ym)
+  const have = ctx.items.find(i => i.name.toUpperCase() === name)
+  if (!have) await addItemRow(ym, { ...item, name })
+  await addAlias('item', line.text, have?.name ?? name)
+  await advance(draft, id)
+  return { toast: have ? `${have.name} is already on the sheet. Line matched to it.` : `${name} added to the stock sheet (${item.section}). I will remember this.` }
 }
 
 // The bill's file: the cleaned copy in storage when there is one, else the Telegram file.

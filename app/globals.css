@@ -805,3 +805,9 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .amt-open { margin-top: 6px; padding: 4px 10px; font-size: 12.5px; }
 .amt-msg { margin: 6px 0 0; display: block; }
 .amt-msg.ok { color: #2e7d50; } .amt-msg.bad { color: #a9352b; }
+
+/* Approvals: add a stock item the sheet doesn't have yet */
+.chip.new-item { border-style: dashed; font-weight: 600; }
+.new-item-form { display: grid; gap: 8px; margin-top: 10px; padding: 10px; border-radius: 12px; background: rgba(46,125,80,.06); }
+.new-item-form label { display: grid; gap: 3px; font-size: 12px; font-weight: 600; }
+.new-item-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }

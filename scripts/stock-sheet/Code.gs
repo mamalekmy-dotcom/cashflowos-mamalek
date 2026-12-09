@@ -42,7 +42,7 @@ function doPost(e) {
     const secret = PropertiesService.getScriptProperties().getProperty('BOT_SECRET')
     if (!secret || req.secret !== secret) return out({ ok: false, error: 'forbidden' })
     ACTIVE_YM = /^\d{4}-\d{2}/.test(String(req.ym || '')) ? req.ym.slice(0, 7) : /^\d{4}-\d{2}/.test(String(req.date || '')) ? req.date.slice(0, 7) : todayYm()
-    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing, repairMonth, newYear, stockYears, clearClosing, addSupplier, monthCheck }[req.action]
+    const run = { context, addAlias, writeReceipt, setPrice, ensureMonth, syncOpening, stockFile, mgmtReport, saveInvoice, trashInvoice, saveDoc, removeReceipt, countList, writeClosing, repairMonth, newYear, stockYears, clearClosing, addSupplier, addItem, monthCheck }[req.action]
     if (!run) return out({ ok: false, error: 'unknown action' })
     const lock = LockService.getScriptLock()
     lock.waitLock(25000)
@@ -618,6 +618,40 @@ function addSupplier(req) {
       const totalAt = PURCHASE_LAST_ROW + 1
       purchase.getRange(totalAt, col - 1).copyTo(purchase.getRange(totalAt, col))
       added.push(tabsFor(ym).purchase)
+    }
+    const [y, m] = ym.split('-').map(Number)
+    ym = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+  }
+  return { name, added }
+}
+
+// A stock item the sheet has never had: a new row at the end of its section, in the bill's
+// month and every later month that already has a tab. The row is copied from the section's
+// last item so its formulas (TOTAL PURCHASES, closing, value) come with it; typed numbers
+// are cleared. It goes in above that last item, so every =SUM over the list still covers it.
+function addItem(req) {
+  const name = clean(req.name).toUpperCase().slice(0, 80)
+  const section = clean(req.section)
+  if (!name) throw new Error('No item name')
+  ensureMonth({ ym: req.ym })
+  const added = []
+  let ym = req.ym
+  for (let i = 0; i < 14 && hasBook(ym); i++) {
+    const stock = bookFor(ym).getSheetByName(tabsFor(ym).stock)
+    if (!stock) break
+    const items = readItems(stock)
+    if (!items.some(it => same(it.name, name))) {
+      const inSection = items.filter(it => same(it.section, section))
+      const last = (inSection.length ? inSection : items)[(inSection.length ? inSection : items).length - 1]
+      if (!last) throw new Error('No items in ' + stock.getName())
+      stock.insertRowBefore(last.row)
+      const width = stock.getLastColumn()
+      const row = stock.getRange(last.row, 1, 1, width)
+      stock.getRange(last.row + 1, 1, 1, width).copyTo(row)
+      const formulas = row.getFormulas()[0]
+      row.setValues([row.getValues()[0].map((v, c) => (formulas[c] ? formulas[c] : ''))])
+      stock.getRange(last.row, 1, 1, COL.price).setValues([[name, req.volume === '' || req.volume == null ? 1 : req.volume, clean(req.uom).toUpperCase(), Number(req.price) || 0]])
+      added.push(stock.getName())
     }
     const [y, m] = ym.split('-').map(Number)
     ym = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`

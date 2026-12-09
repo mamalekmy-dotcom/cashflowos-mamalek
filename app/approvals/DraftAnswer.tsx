@@ -7,8 +7,18 @@ type Choice = { value: string; label: string; top?: boolean; quick?: boolean }
 // One waiting bill's question, answered from the app instead of Telegram. Short lists are
 // buttons. Long lists (stock items, suppliers, categories) are a search box: best guesses
 // show first, type a few letters to find any other, tap to answer.
-export default function DraftAnswer({ id, ask, choices }: { id: number; ask: string; choices: Choice[] }) {
+type NewItem = { index: number; name: string; uom: string; price: number | null; section: string; sections: string[] }
+
+export default function DraftAnswer({ id, ask, choices, newItem }: { id: number; ask: string; choices: Choice[]; newItem?: NewItem }) {
   const [q, setQ] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [form, setForm] = useState({ name: newItem?.name ?? '', section: newItem?.section ?? '', uom: newItem?.uom ?? '', price: newItem?.price != null ? String(newItem.price) : '', volume: '1' })
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm(f => ({ ...f, [k]: e.target.value }))
+  const addNew = () => run(async () => {
+    const price = Number(form.price)
+    if (!form.name.trim() || !form.section || form.price.trim() === '' || !Number.isFinite(price)) { setMessage('Fill in the name, section and price.'); return }
+    setMessage((await answerDraft(`smn:${id}:${newItem!.index}`, { ...form, price })).message)
+  })
   const [message, setMessage] = useState('')
   const [pending, run] = useTransition()
   const send = (value: string) => run(async () => setMessage((await answerDraft(value)).message))
@@ -31,8 +41,30 @@ export default function DraftAnswer({ id, ask, choices }: { id: number; ask: str
           <p className="cap" style={{ margin: '6px 0 4px' }}>{words.length ? `${found.length ? 'Tap the right one' : 'No match. Try fewer letters.'}` : found.length ? 'Best guesses (or type to search all):' : 'Type to search.'}</p>
           <div className="chips">
             {found.map(c => <button key={c.value} type="button" className="chip" disabled={pending} onClick={() => send(c.value)}>{c.label}</button>)}
+            {newItem && !adding ? <button type="button" className="chip new-item" disabled={pending} onClick={() => setAdding(true)}>➕ Not on the list: add new item</button> : null}
           </div>
         </>
+      ) : null}
+      {newItem && adding ? (
+        <div className="new-item-form">
+          <p className="cap" style={{ margin: 0 }}><strong>New stock item</strong> (added to the stock sheet, this month and later)</p>
+          <label>Item name<input className="login-input" value={form.name} onChange={set('name')} maxLength={60} /></label>
+          <label>Section
+            <select className="login-input" value={form.section} onChange={set('section')}>
+              <option value="">Pick a section</option>
+              {newItem.sections.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+          <div className="new-item-row">
+            <label>Unit<input className="login-input" value={form.uom} onChange={set('uom')} placeholder="CTN, KG, PKT" maxLength={12} /></label>
+            <label>Pack size<input className="login-input" value={form.volume} onChange={set('volume')} maxLength={20} /></label>
+            <label>Price (RM)<input className="login-input" inputMode="decimal" value={form.price} onChange={set('price')} /></label>
+          </div>
+          <div className="btnrow">
+            <button type="button" className="btn" disabled={pending} onClick={addNew}>Add item and use it</button>
+            <button type="button" className="btn ghost" disabled={pending} onClick={() => setAdding(false)}>Back</button>
+          </div>
+        </div>
       ) : null}
       <div className="btnrow" style={{ marginTop: 8 }}>
         {(searchable ? quick : [...quick, ...rest]).map(c => (

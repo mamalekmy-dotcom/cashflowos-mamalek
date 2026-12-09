@@ -15,6 +15,8 @@ export type DraftQuestion = {
   kind: 'duplicate' | 'amount' | 'supplier' | 'item' | 'expense' | 'ready'
   ask: string
   choices: Choice[]
+  // Item questions: what a new stock row would start as, and the sections to put it in.
+  newItem?: { index: number; name: string; uom: string; price: number | null; section: string; sections: string[] }
 }
 
 export async function draftQuestions(drafts: { id: number; payload: any }[]): Promise<Map<number, DraftQuestion>> {
@@ -80,6 +82,14 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
           { value: `smi:${id}:${index}:a`, label: 'Whole bill is Others (not food)', quick: true },
           ...ctx.items.map(i => ({ value: `smi:${id}:${index}:r${i.row}`, label: i.name, top: top.includes(i.name) })),
         ],
+        newItem: {
+          index,
+          name: String(line.text || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 60),
+          uom: String(line.unit || '').toUpperCase(),
+          price: line.price ?? (line.amount != null && line.qty ? Math.round((line.amount / line.qty) * 100) / 100 : null),
+          section: ctx.items.find(i => i.name === top[0])?.section ?? '',
+          sections: [...new Set(ctx.items.map(i => i.section).filter(Boolean))],
+        },
       })
       continue
     }

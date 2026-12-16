@@ -205,6 +205,25 @@ export function spikesIn(lines: (BillLine & { item: string })[], log: LogRow[], 
   return out
 }
 
+// The same bill line can be read per pack or per kg: OBH sen lek was "130 KG × RM 6" on
+// 1 Dec and "13 BAG × RM 60" on 9 Dec (a bag is 10 × 1kg). The sheet counts in the unit it
+// always has, so a line in another unit whose price is a clean multiple of the usual price
+// is turned back: 13 BAG × RM 60 → 130 KG × RM 6. Otherwise it is left for the owner.
+export function toUsualUnit<L extends BillLine & { item: string }>(l: L, log: LogRow[], date: string): { line: L; ask: string | null } {
+  if (!l.item || l.item === NOT_STOCK || !(Number(l.price) > 0) || !(Number(l.qty) > 0)) return { line: l, ask: null }
+  const seen = log.filter(x => x.item === l.item && x.price > 0 && x.unit && x.date <= date)
+  if (!seen.length) return { line: l, ask: null }
+  const usual = seen[seen.length - 1]
+  if (!l.unit || normal(l.unit) === normal(usual.unit)) return { line: l, ask: null }
+  const n = Number(l.price) / usual.price
+  const whole = Math.round(n)
+  if (whole >= 2 && whole <= 1000 && Math.abs(n - whole) / n < 0.05) {
+    const qty = Math.round(Number(l.qty) * whole * 1000) / 1000
+    return { line: { ...l, qty, price: Math.round((Number(l.price) / whole) * 100) / 100, unit: usual.unit }, ask: null }
+  }
+  return { line: l, ask: `${l.item}: bill says ${l.qty} ${l.unit} × RM ${Number(l.price).toFixed(2)}, the sheet counts in ${usual.unit} (usually RM ${usual.price.toFixed(2)}). Check the quantity` }
+}
+
 // A price under half the usual one is almost always a misread, not a bargain: a "1" lost
 // in handwriting (4 tong gas "112" read as 12, RM 3 a tong instead of RM 28). Usual = the
 // highest recent receipt price, else the sheet's own price when the units agree.

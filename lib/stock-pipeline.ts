@@ -5,7 +5,7 @@ import { sendMessage, sendWithButtons, editMessageText, getFilePath, downloadFil
 import { propose, proposeAndNotify, approveRow, claim, markExecuted, runAutopilot, attachNotify, type ActionRow } from './actions'
 import { todayISO, rm } from './records'
 import {
-  NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, tooLow, perUnit,
+  NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, tooLow, toUsualUnit, perUnit,
   type Bill, type Context, type Spike,
 } from './stock-logic'
 import { sheetContext, addAlias, addItemRow, addSupplierColumn, setPrice, writeReceipt, removeReceipt, stockConfigured } from './stock-sheet'
@@ -229,14 +229,16 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
   // A row the sheet counts one whole thing at a time (1 TONG, 1 BTL) takes that unit, so a
   // gas bill that only says "14kg" reads 1 TONG. Packs (1000 PCS a carton) and rows by
   // weight or volume keep the bill's unit.
-  const lines = bill.lines.map(l => {
+  const converted = bill.lines.map(l => {
     // A line the sheet doesn't know by name: what this supplier always sells, when one clearly fits.
     const item = matchItem(ctx, l.text) ?? usualItemFor(history, supplier, l.text) ?? ''
     const row = ctx.items.find(i => i.name === item)
     const uom = String(row?.uom ?? '').toUpperCase()
     const whole = row && Number(row.volume) === 1 && uom && !/^(G|GM|KG|ML|L)$/.test(uom)
     return { ...l, item, unit: whole ? uom : l.unit }
-  })
+  }).map(l => toUsualUnit(l, ctx.log, bill.date || today))
+  const unitAsks = converted.map(x => x.ask).filter((x): x is string => Boolean(x))
+  const lines = converted.map(x => x.line)
   const missing = lines.findIndex(l => !l.item)
   if (missing >= 0) {
     const id = draftId ?? (await saveDraft(draft))
@@ -268,7 +270,7 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
 
   const spikes = spikesIn(lines, ctx.log, bill.date)
   const problems = billProblems(bill, today)
-  if (!draft.amountOk) problems.push(...tooLow(lines, ctx, bill.date))
+  if (!draft.amountOk) problems.push(...tooLow(lines, ctx, bill.date), ...unitAsks)
   if (bill.handwritten && !draft.amountOk) problems.push('handwritten bill: check the numbers against the photo')
   if (draft.amountEdited) problems.push(`numbers typed by ${draft.amountBy || sender.name}; the bot had read ${rm(draft.amountWas ?? 0)}`)
   const text = card(supplier, bill, lines, spikes, problems, ctx, draft)

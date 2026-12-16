@@ -908,6 +908,7 @@ export async function recordReceipt(p: any) {
     const text =
       `🔺 <b>Price up: ${esc(s.item)}</b>\n` +
       `${esc(p.supplier)}, ${shown(p.date)}: ${s.base.toFixed(2)} → <b>${s.price.toFixed(2)}</b>${s.unit ? ` per ${esc(s.unit)}` : ''} (+${s.percent}%).\n` +
+      (s.percent >= 200 ? `⚠️ ${Math.round(s.price / s.base)}× the old price: this is usually a carton price, not a price rise. Reject unless you're sure.\n` : '') +
       `Approve updates the price in the stock tab. Reject leaves it.`
     await proposeAndNotify({
       agentKey: 'stock-price',

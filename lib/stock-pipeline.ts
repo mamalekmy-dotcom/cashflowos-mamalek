@@ -5,7 +5,7 @@ import { sendMessage, sendWithButtons, editMessageText, getFilePath, downloadFil
 import { propose, proposeAndNotify, approveRow, claim, markExecuted, runAutopilot, attachNotify, type ActionRow } from './actions'
 import { todayISO, rm } from './records'
 import {
-  NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, tooLow, toUsualUnit, perUnit,
+  NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, tooLow, toUsualUnit, toPackets, perUnit,
   type Bill, type Context, type Spike,
 } from './stock-logic'
 import { sheetContext, addAlias, addItemRow, addSupplierColumn, setPrice, writeReceipt, removeReceipt, stockConfigured } from './stock-sheet'
@@ -236,7 +236,7 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
     const uom = String(row?.uom ?? '').toUpperCase()
     const whole = row && Number(row.volume) === 1 && uom && !/^(G|GM|KG|ML|L)$/.test(uom)
     return { ...l, item, unit: whole ? uom : l.unit }
-  }).map(l => toUsualUnit(l, ctx.log, bill.date || today))
+  }).map(l => toPackets(l, ctx)).map(l => toUsualUnit(l, ctx.log, bill.date || today))
   const unitAsks = converted.map(x => x.ask).filter((x): x is string => Boolean(x))
   const lines = converted.map(x => x.line)
   const missing = lines.findIndex(l => !l.item)

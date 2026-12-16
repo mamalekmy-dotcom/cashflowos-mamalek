@@ -205,6 +205,26 @@ export function spikesIn(lines: (BillLine & { item: string })[], log: LogRow[], 
   return out
 }
 
+// Eric counts stock by the packet or bottle, never the carton (16 Dec 2026). How many a
+// carton holds is kept in Bot Matches as kind "pack": item name -> "20 PKT".
+export function packOf(ctx: Context, item: string): { n: number; unit: string } | null {
+  const a = ctx.aliases.find(x => x.kind === 'pack' && normal(x.text) === normal(item))
+  const m = a?.target.match(/^(\d+(?:\.\d+)?)\s*([A-Z]*)/i)
+  return m && Number(m[1]) > 1 ? { n: Number(m[1]), unit: (m[2] || 'PKT').toUpperCase() } : null
+}
+// A carton line (unit CTN/BOX, or a price nearer a carton's than a packet's) becomes packets:
+// 4 CTN x RM280 -> 80 PKT x RM14.
+export function toPackets<L extends BillLine & { item: string }>(l: L, ctx: Context): L {
+  const pack = l.item ? packOf(ctx, l.item) : null
+  if (!pack || !(Number(l.qty) > 0)) return l
+  const ref = Number(ctx.items.find(i => i.name === l.item)?.price) || 0
+  const price = Number(l.price) || 0
+  const carton = /^(CTN|CARTON|CARTONS|KOTAK|BOX|CS|CASE)$/i.test(String(l.unit || '').trim()) ||
+    (ref > 0 && price > 0 && Math.abs(price - pack.n * ref) < Math.abs(price - ref))
+  if (!carton) return l.unit ? l : { ...l, unit: pack.unit }
+  return { ...l, qty: Math.round(Number(l.qty) * pack.n * 1000) / 1000, price: price ? Math.round((price / pack.n) * 10000) / 10000 : l.price, unit: pack.unit }
+}
+
 // The same bill line can be read per pack or per kg: OBH sen lek was "130 KG × RM 6" on
 // 1 Dec and "13 BAG × RM 60" on 9 Dec (a bag is 10 × 1kg). The sheet counts in the unit it
 // always has, so a line in another unit whose price is a clean multiple of the usual price

@@ -376,9 +376,28 @@ const numbersFit = (other: string | null | undefined, bill: Bill) => {
   const theirs = invoiceNo(other)
   return !hasInvoiceNo(bill) || theirs.length < 4 || oneOff(mine, theirs)
 }
-const sameBill = (a: { date?: string | null; total?: number | null; lines?: any[] }, b: Bill) =>
-  !!a.date && a.date === b.date && Math.abs(cents(a.total) - cents(b.total)) <= 1 &&
-  (!(a.lines?.length && b.lines.length) || amounts(a.lines) === amounts(b.lines))
+// What a line is: its stock row when the sheet knows it, else its words ("Baby Ice").
+const words = (t: unknown) => new Set(String(t ?? '').toUpperCase().split(/[^A-Z]+/).filter(w => w.length >= 3))
+// Two lines are different things when they go to different stock rows, or share no word
+// and the quantity differs too (ice 7 bags vs gas 1 tong, both RM 28). The same paper read
+// twice keeps its words ("Crashed Ice" / "Crushed Ice" still share ICE).
+function differentThing(ctx: Context, x: any, y: any): boolean {
+  const ix = x.item || matchItem(ctx, x.text || '')
+  const iy = y.item || matchItem(ctx, y.text || '')
+  if (ix && iy && ix !== NOT_STOCK && iy !== NOT_STOCK && ix !== iy) return true
+  const wx = words(x.text)
+  const shared = [...words(y.text)].some(w => wx.has(w))
+  return !shared && Number(x.qty) !== Number(y.qty)
+}
+const byAmount = (lines: any[]) => [...lines].sort((p, q) => cents(p.amount) - cents(q.amount))
+const sameBill = (ctx: Context, a: { date?: string | null; total?: number | null; lines?: any[] }, b: Bill) => {
+  if (!a.date || a.date !== b.date || Math.abs(cents(a.total) - cents(b.total)) > 1) return false
+  if (!(a.lines?.length && b.lines.length)) return true
+  if (amounts(a.lines) !== amounts(b.lines)) return false
+  const x = byAmount(a.lines)
+  const y = byAmount(b.lines)
+  return !x.some((l, i) => differentThing(ctx, l, y[i]))
+}
 
 // Another bill with the same date, total and line amounts, from any shop name: recorded,
 // waiting for Approve, or waiting on a question. Says which, so the owner can tell them apart.
@@ -394,10 +413,10 @@ async function lookalike(bill: Bill, ctx: Context, selfId?: number): Promise<Twi
     if (row.result?.removed || row.result?.kind === 'stock_duplicate') continue
     const p = row.payload ?? {}
     if (row.agent_key === 'stock-draft') {
-      if (row.status !== 'proposed' || !p.bill || !sameBill(p.bill, bill) || !numbersFit(p.bill.invoice, bill)) continue
+      if (row.status !== 'proposed' || !p.bill || !sameBill(ctx, p.bill, bill) || !numbersFit(p.bill.invoice, bill)) continue
       return twinOf(row, 'still waiting for an answer')
     }
-    if (!sameBill(p, bill) || !numbersFit(p.invoice, bill)) continue
+    if (!sameBill(ctx, p, bill) || !numbersFit(p.invoice, bill)) continue
     return twinOf(row, row.status === 'proposed' ? 'waiting for Approve' : 'already recorded')
   }
   // Keyed in the sheet's log before (same shop, date and total).
@@ -418,7 +437,7 @@ async function askDuplicate(id: number, draft: Draft, twin: Twin): Promise<void>
     { caption: 'NEW (just sent)', base64: mine, mime: draft.mime },
     { caption: `EARLIER (${twin.state})`, base64: theirs, mime: twin.mime || 'image/jpeg' },
   ]).catch(e => console.error('[CFO] duplicate photos failed:', e))
-  const items = b.lines.length && twin.items ? `${b.lines.length} of ${twin.items} items ✓` : 'items not compared'
+  const items = b.lines.length && twin.items ? `${b.lines.length} of ${twin.items} items look alike ✓` : 'items not compared'
   await askMsg(id, 
     chat,
     `⚠️ <b>POSSIBLE DUPLICATE, please check</b>\n\n` +

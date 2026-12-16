@@ -86,10 +86,24 @@ export default async function DocCenter({ searchParams }: { searchParams: Promis
     supabase.from('documents').select('id, kind, merchant, note, amount, doc_date, storage_path, app_users!documents_created_by_fkey(name)')
       .eq('status', 'new').not('category', 'in', '(claim,mc)').order('created_at', { ascending: false }).limit(50),
   ])
-  const waiting: DocRow[] = await Promise.all((waitingRows.data ?? []).map(async r => ({
+  // Supplier bills the stock bot is still asking about are answered on Approvals, not here.
+  const rowsIn = waitingRows.data ?? []
+  const { data: open } = rowsIn.length
+    ? await supabase.from('agent_actions').select('payload->>scanDocId').in('agent_key', ['stock-draft', 'stock-receipt']).eq('status', 'proposed')
+      .in('payload->>scanDocId', rowsIn.map(r => String(r.id)))
+    : { data: [] }
+  const onApprovals = new Set((open ?? []).map((o: any) => Number(o.scanDocId)))
+  // The category you picked last time for the same name (Lalamove, Grab...).
+  const { data: past } = await supabase.from('cost_entries').select('note, category').order('id', { ascending: false }).limit(500)
+  const lastCat = new Map<string, string>()
+  for (const p of past ?? []) { const k = String(p.note ?? '').trim().toUpperCase(); if (k && !lastCat.has(k)) lastCat.set(k, p.category) }
+  const shownRows = rowsIn.filter(r => !onApprovals.has(r.id))
+  const waiting: DocRow[] = await Promise.all(shownRows.map(async r => ({
     id: r.id, kind: r.kind, merchant: r.merchant, note: r.note, amount: r.amount, doc_date: r.doc_date,
     url: await signed(r.storage_path), by: (r.app_users as unknown as { name: string } | null)?.name ?? 'Unknown',
+    category: lastCat.get(String(r.merchant ?? '').trim().toUpperCase()) ?? (r.kind === 'invoice' ? 'food' : 'other'),
   })))
+  const elsewhere = rowsIn.length - shownRows.length
 
   const inFolder = (k: string) => files.filter(f => f.folder === k)
   const filled = FOLDERS.filter(f => inFolder(f.key).length).length
@@ -105,8 +119,9 @@ export default async function DocCenter({ searchParams }: { searchParams: Promis
           <p className="card-title">Waiting for you · {waiting.length}</p>
           <p className="cap" style={{ marginTop: 0 }}>Receipts. Accept turns them into a cost. Claims and MCs are on <Link href="/claims">Claims &amp; MC</Link> (paid with salary, not in the reports).</p>
           {waiting.map(doc => <ReviewDoc key={doc.id} doc={doc} today={today} />)}
+          {elsewhere ? <p className="cap">{elsewhere} more supplier {elsewhere === 1 ? 'bill is' : 'bills are'} waiting on <Link href="/approvals">Approvals</Link> (the stock bot records them, no typing needed).</p> : null}
         </section>
-      ) : null}
+      ) : elsewhere ? <p className="cap">{elsewhere} supplier {elsewhere === 1 ? 'bill is' : 'bills are'} waiting on <Link href="/approvals">Approvals</Link>. Nothing to type here.</p> : null}
 
       <section className="card">
         <div className="doc-month">

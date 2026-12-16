@@ -915,6 +915,12 @@ export async function recordReceipt(p: any) {
       expiresInH: 168,
     })
   }
+  // The scan is done: off Doc Center's waiting list (it was never a cost to accept there),
+  // with the sheet's supplier name when the bill had none.
+  if (p.scanDocId) {
+    await supabase.from('documents').update({ status: 'filed' }).eq('id', p.scanDocId).eq('status', 'new')
+    await supabase.from('documents').update({ merchant: p.supplier }).eq('id', p.scanDocId).is('merchant', null)
+  }
   return { kind: 'stock_receipt', supplier: p.supplier, total: p.total, wrote: res.wrote, link: res.link, photoSaved: Boolean(res.link) }
 }
 

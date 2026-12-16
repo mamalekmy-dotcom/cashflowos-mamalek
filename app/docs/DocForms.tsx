@@ -38,13 +38,14 @@ export type DocRow = {
   doc_date: string | null
   url: string | null
   by: string
+  category?: string
 }
 
 export function ReviewDoc({ doc, today }: { doc: DocRow; today: string }) {
   const [merchant, setMerchant] = useState(doc.merchant ?? doc.note ?? '')
   const [amount, setAmount] = useState(doc.amount != null ? String(doc.amount) : '')
   const [date, setDate] = useState(doc.doc_date ?? today)
-  const [category, setCategory] = useState(doc.kind === 'claim' ? 'other' : 'food')
+  const [category, setCategory] = useState(doc.category ?? (doc.kind === 'claim' ? 'other' : 'food'))
   const [message, setMessage] = useState('')
   const [pending, start] = useTransition()
 

@@ -139,18 +139,36 @@ export async function guessNames(text: string, names: string[], apiKey: string, 
   return Array.isArray(picked) ? names.filter(n => picked.includes(n)).slice(0, 4) : []
 }
 
+// Eric's rule (16 Dec 2026): anything with ice is ICE, whatever kind (crushed, small,
+// baby, tube, "ais batu"). Ice cream is not ice. Gas the same for 14kg tong gas, but not
+// gas stoves, hoses or regulators.
+export const isIce = (t: string) => /\b(ICE|ICES|AIS)\b/i.test(t) && !/\b(ICE ?CREAM|AIS ?KRIM|ICED|AISKRIM)\b/i.test(t)
+export const isGas = (t: string) => /\bGAS\b/i.test(t) && /\b(\d+ ?KG|KG|TONG|TANK|CYLINDER|LPG)\b/i.test(t) && !/(REGULATOR|RGLT|HOSE|STOVE|DAPUR|BURNER|VALVE)/i.test(t)
+const sheetName = (names: string[], want: string) => names.find(n => normal(n) === normal(want)) ?? null
+
 export function matchSupplier(ctx: Context, name: string): string | null {
   const target = aliasFor(ctx, 'supplier', name)
   if (target) return target
   const wanted = normal(name)
-  return ctx.suppliers.find(s => normal(s.name) === wanted)?.name ?? null
+  const exact = ctx.suppliers.find(s => normal(s.name) === wanted)?.name
+  if (exact) return exact
+  // A bill with no shop name ("No name: Baby Ice") or an ice seller ("Belay ICE").
+  const names = ctx.suppliers.map(s => s.name)
+  if (isIce(name) && (name.startsWith('No name') || /\bICE\b/i.test(name))) return sheetName(names, 'ICE')
+  if (name.startsWith('No name') && (isGas(name) || /\bGAS\b/i.test(name))) return sheetName(names, 'GAS')
+  return null
 }
 
 export function matchItem(ctx: Context, text: string): string | null {
   const target = aliasFor(ctx, 'item', text)
   if (target) return target
   const wanted = normal(text)
-  return ctx.items.find(i => normal(i.name) === wanted)?.name ?? null
+  const exact = ctx.items.find(i => normal(i.name) === wanted)?.name
+  if (exact) return exact
+  const names = ctx.items.map(i => i.name)
+  if (isIce(text)) return sheetName(names, 'ICE')
+  if (isGas(text)) return sheetName(names, 'GAS TONG')
+  return null
 }
 
 export const billKey = (supplier: string, b: Bill) =>

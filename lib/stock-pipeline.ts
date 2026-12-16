@@ -5,7 +5,7 @@ import { sendMessage, sendWithButtons, editMessageText, getFilePath, downloadFil
 import { propose, proposeAndNotify, approveRow, claim, markExecuted, runAutopilot, attachNotify, type ActionRow } from './actions'
 import { todayISO, rm } from './records'
 import {
-  NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, perUnit,
+  NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, tooLow, perUnit,
   type Bill, type Context, type Spike,
 } from './stock-logic'
 import { sheetContext, addAlias, addItemRow, addSupplierColumn, setPrice, writeReceipt, removeReceipt, stockConfigured } from './stock-sheet'
@@ -268,6 +268,7 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
 
   const spikes = spikesIn(lines, ctx.log, bill.date)
   const problems = billProblems(bill, today)
+  if (!draft.amountOk) problems.push(...tooLow(lines, ctx, bill.date))
   if (bill.handwritten && !draft.amountOk) problems.push('handwritten bill: check the numbers against the photo')
   if (draft.amountEdited) problems.push(`numbers typed by ${draft.amountBy || sender.name}; the bot had read ${rm(draft.amountWas ?? 0)}`)
   const text = card(supplier, bill, lines, spikes, problems, ctx, draft)

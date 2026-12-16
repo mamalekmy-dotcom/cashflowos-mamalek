@@ -205,6 +205,21 @@ export function spikesIn(lines: (BillLine & { item: string })[], log: LogRow[], 
   return out
 }
 
+// A price under half the usual one is almost always a misread, not a bargain: a "1" lost
+// in handwriting (4 tong gas "112" read as 12, RM 3 a tong instead of RM 28). Usual = the
+// highest recent receipt price, else the sheet's own price when the units agree.
+export function tooLow(lines: (BillLine & { item: string })[], ctx: Context, date: string): string[] {
+  const out: string[] = []
+  for (const l of lines) {
+    if (!l.item || l.item === NOT_STOCK || l.price == null || !(l.price > 0)) continue
+    const it = ctx.items.find(i => i.name === l.item)
+    const base = priceBase(ctx.log, l.item, date, l.unit)?.price
+      ?? (it && (!l.unit || normal(l.unit) === normal(it.uom)) ? Number(it.price) || 0 : 0)
+    if (base > 0 && l.price < base * 0.5) out.push(`${l.item}: RM ${l.price.toFixed(2)}${l.unit ? ` per ${l.unit}` : ''}, usually RM ${base.toFixed(2)}. A number may be misread`)
+  }
+  return out
+}
+
 // Per kg or per piece, worked out from the sheet's pack size, for the alert.
 export function perUnit(item: Item | undefined, price: number): string {
   const size = Number(item?.volume)

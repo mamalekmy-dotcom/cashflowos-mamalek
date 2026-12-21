@@ -599,7 +599,8 @@ async function askSupplier(id: number, draft: Draft, ctx: Context): Promise<void
   const column = (name: string) => ctx.suppliers.find(s => s.name === name)?.col
   await askMsg(id, 
     sender.approvalChat,
-    `${aboutBill(draft)}\n\n🏷 New supplier: <b>${esc(bill.supplier || 'name not readable')}</b>. Which Purchase column is this?`,
+    `${aboutBill(draft)}\n\n🏷 New supplier: <b>${esc(bill.supplier || 'name not readable')}</b>. Which Purchase column is this?\n` +
+      `Utilities, rent or other non-food bill: pick the supplier here, then tap "Whole bill not food" to choose the expense line.`,
     rows([
       ...guess.map(name => ({ text: name.slice(0, 40), callback_data: `sms:${id}:k${column(name)}` })),
       ...(bill.supplier && !bill.supplier.startsWith('No name') ? [{ text: `➕ New supplier: ${bill.supplier}`.slice(0, 40), callback_data: `sms:${id}:n` }] : []),
@@ -654,7 +655,7 @@ async function askItem(id: number, draft: Draft, ctx: Context, index: number): P
       ...guess.map(name => ({ text: name.slice(0, 40), callback_data: `smi:${id}:${index}:r${ctx.items.find(i => i.name === name)?.row}` })),
       { text: '✏️ Type the stock row', callback_data: `smt:${id}:${index}` },
       { text: 'Others (not COGS)', callback_data: `smi:${id}:${index}:x` },
-      { text: '🧾 Whole bill is Others', callback_data: `smi:${id}:${index}:a` },
+      { text: '🧾 Whole bill not food (utilities…)', callback_data: `smi:${id}:${index}:a` },
       { text: '🛑 Cancel this bill', callback_data: `smi:${id}:${index}:c` },
     ]),
     replyTo(draft),

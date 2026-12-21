@@ -56,7 +56,7 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
     const supplier = bill.supplier ? matchSupplier(ctx, bill.supplier) : null
     if (!supplier) {
       out.set(id, {
-        id, kind: 'supplier', ask: `Which Purchase column is "${bill.supplier || 'name not readable'}"?`,
+        id, kind: 'supplier', ask: `Which Purchase column is "${bill.supplier || 'name not readable'}"? Utilities, rent or other non-food bill: pick the supplier here, then tap "Whole bill is not food" to choose the expense line.`,
         choices: [
           ...ctx.suppliers.filter(s => s.name !== 'OTHERS').map(s => ({ value: `sms:${id}:k${s.col}`, label: s.name, top: candidates(bill.supplier || '', ctx.suppliers.map(x => x.name), 5).includes(s.name) })),
           ...(bill.supplier && !String(bill.supplier).startsWith('No name') ? [{ value: `sms:${id}:n`, label: `➕ New supplier: ${bill.supplier}`, top: true }] : []),
@@ -79,7 +79,7 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
         ask: `Line ${index + 1} of ${bill.lines.length}: "${line.text}" (${line.qty ?? '?'} ${line.unit ?? ''} = RM${line.amount ?? '?'}). Which stock row?`,
         choices: [
           { value: `smi:${id}:${index}:x`, label: 'This line is Others (not COGS)', quick: true },
-          { value: `smi:${id}:${index}:a`, label: 'Whole bill is Others (not food)', quick: true },
+          { value: `smi:${id}:${index}:a`, label: 'Whole bill is not food (utilities, rent…)', quick: true },
           ...ctx.items.map(i => ({ value: `smi:${id}:${index}:r${i.row}`, label: i.name, top: top.includes(i.name) })),
         ],
         newItem: {

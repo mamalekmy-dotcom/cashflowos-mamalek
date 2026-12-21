@@ -20,7 +20,7 @@ export async function answerDraft(value: string, item?: { name: string; section:
     if (/^smn:\d+:\d+$/.test(value) && item) {
       const [, , index] = value.split(':')
       message = (await answerNewItem(id, Number(index), { ...item, volume: item.volume.trim() || 1 })).toast
-    } else if (/^sm[sid]:\d+:/.test(value) || /^smk:\d+$/.test(value)) {
+    } else if (/^sm[sid]:\d+:/.test(value) || /^sm[kb]:\d+$/.test(value)) {
       const res = await answerStockQuestion(value)
       message = res.notStock ? 'Marked as not a stock purchase.' : res.toast
     } else if (/^sxc:\d+:/.test(value)) {

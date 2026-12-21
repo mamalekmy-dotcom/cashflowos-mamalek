@@ -53,6 +53,8 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
       })
       continue
     }
+    // Back undoes this bill's last answer (see goBack in stock-pipeline).
+    const back: Choice[] = d.payload.undo?.length ? [{ value: `smb:${id}`, label: '↩️ Back', quick: true }] : []
     const supplier = bill.supplier ? matchSupplier(ctx, bill.supplier) : null
     if (!supplier) {
       out.set(id, {
@@ -61,11 +63,13 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
           ...ctx.suppliers.filter(s => s.name !== 'OTHERS').map(s => ({ value: `sms:${id}:k${s.col}`, label: s.name, top: candidates(bill.supplier || '', ctx.suppliers.map(x => x.name), 5).includes(s.name) })),
           ...(bill.supplier && !String(bill.supplier).startsWith('No name') ? [{ value: `sms:${id}:n`, label: `➕ New supplier: ${bill.supplier}`, top: true }] : []),
           { value: `sms:${id}:o`, label: 'OTHERS column' },
+          ...back,
         ],
       })
       continue
     }
-    const index = (bill.lines ?? []).findIndex((l: any) => !matchItem(ctx, l.text) && !usualItemFor(history, supplier, l.text))
+    const reask: string[] = d.payload.reask ?? []
+    const index = (bill.lines ?? []).findIndex((l: any) => !matchItem(ctx, l.text) && (reask.includes(l.text) || !usualItemFor(history, supplier, l.text)))
     if (index >= 0) {
       const line = bill.lines[index]
       // Best guesses first: what this supplier sells most, then names that share a word.
@@ -80,6 +84,7 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
         choices: [
           { value: `smi:${id}:${index}:x`, label: 'This line is Others (not COGS)', quick: true },
           { value: `smi:${id}:${index}:a`, label: 'Whole bill is not food (utilities, rent…)', quick: true },
+          ...back,
           ...ctx.items.map(i => ({ value: `smi:${id}:${index}:r${i.row}`, label: i.name, top: top.includes(i.name) })),
         ],
         newItem: {
@@ -97,7 +102,10 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
     if (others.length && !d.payload.expense) {
       out.set(id, {
         id, kind: 'expense', ask: `Not food: ${others.map((l: any) => l.text).join(', ')}. Which expense category?`,
-        choices: cats.map((c, i) => ({ value: `sxc:${id}:${c.name}`, label: c.name, top: i < 8 })),
+        choices: [
+          ...cats.map((c, i) => ({ value: `sxc:${id}:${c.name}`, label: c.name, top: i < 8 })),
+          { value: `smb:${id}`, label: '↩️ Back: a line is wrong', quick: true },
+        ],
       })
       continue
     }

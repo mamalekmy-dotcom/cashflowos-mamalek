@@ -29,6 +29,9 @@ type Sender = { chatId: number; approvalChat: number; name: string; fromId: unkn
 type Draft = {
   bill: Bill; fileId?: string; storagePath?: string; scanDocId?: number; mime: string; sender: Sender; msg?: any; expense?: string; dupOf?: string; dupTwin?: Twin; dupOk?: boolean; driveId?: string; driveLink?: string; autoAdded?: boolean
   amountAsk?: boolean; amountOk?: boolean; amountEdited?: boolean; amountWas?: number | null; amountBy?: string
+  // Back: each answer's saved matches and what they replaced, newest last. `reask` lines
+  // are asked again even when an earlier bill would match them.
+  undo?: { kind: 'item' | 'supplier'; text: string; prev: string }[][]; reask?: string[]
 }
 
 // The earlier bill a new one matches, with where its photo is, so staff and owners can
@@ -231,7 +234,7 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
   // weight or volume keep the bill's unit.
   const converted = bill.lines.map(l => {
     // A line the sheet doesn't know by name: what this supplier always sells, when one clearly fits.
-    const item = matchItem(ctx, l.text) ?? usualItemFor(history, supplier, l.text) ?? ''
+    const item = matchItem(ctx, l.text) ?? (draft.reask?.includes(l.text) ? null : usualItemFor(history, supplier, l.text)) ?? ''
     const row = ctx.items.find(i => i.name === item)
     const uom = String(row?.uom ?? '').toUpperCase()
     const whole = row && Number(row.volume) === 1 && uom && !/^(G|GM|KG|ML|L)$/.test(uom)
@@ -606,6 +609,7 @@ async function askSupplier(id: number, draft: Draft, ctx: Context): Promise<void
       ...(bill.supplier && !bill.supplier.startsWith('No name') ? [{ text: `➕ New supplier: ${bill.supplier}`.slice(0, 40), callback_data: `sms:${id}:n` }] : []),
       { text: 'OTHERS column', callback_data: `sms:${id}:o` },
       { text: 'Not a stock purchase', callback_data: `sms:${id}:x` },
+      ...(draft.undo?.length ? [{ text: '↩️ Back', callback_data: `smb:${id}` }] : []),
       { text: '🛑 Cancel this bill', callback_data: `sms:${id}:c` },
     ]),
     replyTo(draft),
@@ -656,6 +660,7 @@ async function askItem(id: number, draft: Draft, ctx: Context, index: number): P
       { text: '✏️ Type the stock row', callback_data: `smt:${id}:${index}` },
       { text: 'Others (not COGS)', callback_data: `smi:${id}:${index}:x` },
       { text: '🧾 Whole bill not food (utilities…)', callback_data: `smi:${id}:${index}:a` },
+      ...(draft.undo?.length ? [{ text: '↩️ Back', callback_data: `smb:${id}` }] : []),
       { text: '🛑 Cancel this bill', callback_data: `smi:${id}:${index}:c` },
     ]),
     replyTo(draft),
@@ -673,9 +678,43 @@ async function askExpense(id: number, draft: Draft, others: { text: string; amou
 ${list}${others.length > 5 ? '…' : ''} = <b>${rm(sum)}</b> is not food cost.
 ` +
       `Which expense is it? It goes to the Management Report, and stays in the sheet's OTHERS column.`,
-    categoryKeyboard('sxc', id, await categories()),
+    [...categoryKeyboard('sxc', id, await categories()), [{ text: '↩️ Back: a line is wrong', callback_data: `smb:${id}` }]],
     replyTo(draft),
   )
+}
+
+// Saves an answer's matches and remembers what they replaced, so Back can put them back.
+async function learn(id: number, draft: Draft, ctx: Context, pairs: { kind: 'item' | 'supplier'; text: string; target: string }[]): Promise<Draft> {
+  const step = pairs.map(p => ({
+    kind: p.kind, text: p.text,
+    prev: ctx.aliases.find(a => a.kind === p.kind && normal(a.text) === normal(p.text))?.target ?? '',
+  }))
+  for (const p of pairs) await addAlias(p.kind, p.text, p.target)
+  const next = { ...draft, undo: [...(draft.undo ?? []), step] }
+  await supabase.from('agent_actions').update({ payload: next }).eq('id', id).eq('status', 'proposed')
+  return next
+}
+
+// Back: undoes this bill's last answer and asks it again. With no answer to undo (the
+// match came from an earlier bill), the not-food lines are asked again instead. A blank
+// match counts as none.
+async function goBack(id: number, draft: Draft, ctx: Context): Promise<{ toast: string }> {
+  const step = draft.undo?.at(-1)
+  let lines: string[]
+  if (step) {
+    for (const u of step) await addAlias(u.kind, u.text, u.prev)
+    lines = step.filter(u => u.kind === 'item').map(u => u.text)
+  } else {
+    const history = await pastBills().catch(() => [])
+    const supplier = matchSupplier(ctx, draft.bill.supplier) ?? draft.bill.supplier
+    lines = draft.bill.lines.filter(l => (matchItem(ctx, l.text) ?? usualItemFor(history, supplier, l.text)) === NOT_STOCK).map(l => l.text)
+    if (!lines.length) return { toast: 'Nothing to go back to. Cancel the bill to start over.' }
+    for (const text of lines) await addAlias('item', text, '')
+  }
+  const next: Draft = { ...draft, undo: (draft.undo ?? []).slice(0, -1), reask: [...new Set([...(draft.reask ?? []), ...lines])], expense: undefined }
+  await supabase.from('agent_actions').update({ payload: next }).eq('id', id).eq('status', 'proposed')
+  await advance(next, id)
+  return { toast: step ? 'Gone back one step. Answer it again.' : 'Asking the not-food lines again.' }
 }
 
 // A category picked (tapped or typed) for a stock bill's Others lines.
@@ -710,8 +749,7 @@ export async function answerTypedRow(id: number, index: number, typed: string): 
   const exact = names.find(n => normal(n) === normal(typed))
   const close = exact ? [exact] : candidates(typed, names, 8)
   if (close.length === 1) {
-    await addAlias('item', line.text, close[0])
-    await advance(draft, id)
+    await advance(await learn(id, draft, ctx, [{ kind: 'item', text: line.text, target: close[0] }]), id)
     return `Saved: ${line.text} is ${close[0]}. I will remember this.`
   }
   if (!close.length) return `No stock row looks like "${typed}". Type another part of the name, or add the row to the sheet and resend the bill.`
@@ -749,7 +787,7 @@ export async function answerStockQuestion(data: string): Promise<{ toast: string
   if (verb === 'smk') return { toast: (await confirmAmounts(id, null, 'owner')).text }
   const row = await loadDraft(id)
   if (!row) return { toast: 'Already handled.' }
-  const draft = row.payload as Draft
+  let draft = row.payload as Draft
   if (verb === 'smd') {
     if (a === 'd') {
       await closeDraft(id)
@@ -765,6 +803,7 @@ export async function answerStockQuestion(data: string): Promise<{ toast: string
     return { toast: 'Recording it as a second bill.' }
   }
   const ctx = await sheetContext(ymOf(draft.bill.date || todayISO()))
+  if (verb === 'smb') return goBack(id, draft, ctx)
 
   if (verb === 'sms') {
     if (a === 'x') {
@@ -789,7 +828,7 @@ export async function answerStockQuestion(data: string): Promise<{ toast: string
       : a.startsWith('k') ? ctx.suppliers.find(s => `k${s.col}` === a)?.name
       : candidates(draft.bill.supplier, ctx.suppliers.map(s => s.name))[Number(a)]
     if (!target) return { toast: 'That choice has gone. Send the bill again.' }
-    await addAlias('supplier', draft.bill.supplier, target)
+    draft = await learn(id, draft, ctx, [{ kind: 'supplier', text: draft.bill.supplier, target }])
   } else {
     const line = draft.bill.lines[Number(a)]
     if (!line) return { toast: 'Unknown line.' }
@@ -801,13 +840,14 @@ export async function answerStockQuestion(data: string): Promise<{ toast: string
     }
     if (b === 'a') {
       // Every line not matched yet is not stock, so the bill only goes to the Purchase tab.
-      for (const l of draft.bill.lines) if (!matchItem(ctx, l.text)) await addAlias('item', l.text, NOT_STOCK)
-      await advance(draft, id)
+      // A line already answered on this bill keeps its answer.
+      const open = draft.bill.lines.filter(l => !matchItem(ctx, l.text)).map(l => ({ kind: 'item' as const, text: l.text, target: NOT_STOCK }))
+      await advance(await learn(id, draft, ctx, open), id)
       return { toast: 'Whole bill marked Others.' }
     }
     const target = b === 'x' ? NOT_STOCK : ctx.items.find(i => `r${i.row}` === b)?.name
     if (!target) return { toast: 'That choice has gone. Send the bill again.' }
-    await addAlias('item', line.text, target)
+    draft = await learn(id, draft, ctx, [{ kind: 'item', text: line.text, target }])
   }
   await advance(draft, id)
   return { toast: 'Saved. I will remember this.' }
@@ -829,8 +869,7 @@ export async function answerNewItem(id: number, index: number, item: { name: str
   const ctx = await sheetContext(ym)
   const have = ctx.items.find(i => i.name.toUpperCase() === name)
   if (!have) await addItemRow(ym, { ...item, name })
-  await addAlias('item', line.text, have?.name ?? name)
-  await advance(draft, id)
+  await advance(await learn(id, draft, ctx, [{ kind: 'item', text: line.text, target: have?.name ?? name }]), id)
   return { toast: have ? `${have.name} is already on the sheet. Line matched to it.` : `${name} added to the stock sheet (${item.section}). I will remember this.` }
 }
 

@@ -210,7 +210,7 @@ async function handleCallback(cb: any): Promise<Response> {
   }
 
   // The stock questions: which supplier or row a new line on a bill belongs to.
-  if (/^sm[sid]:/.test(data)) {
+  if (/^sm[sidb]:/.test(data)) {
     await answerCallbackQuery(cbId, 'Saving…')
     if (chatId && messageId) await editMessageReplyMarkup(chatId, messageId)
     after(async () => {

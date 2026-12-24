@@ -153,6 +153,12 @@ export async function guessNames(text: string, names: string[], apiKey: string, 
 // "Teh-O (ICE)" or "Milk Tea, Normal Ice" is a drink from a cafe, not ice (25 Dec 2026).
 const DRINK = /\b(TEH|TEA|KOPI|COFFEE|LATTE|AMERICANO|MOCHA|MILO|MILK|JUICE|LEMON|LIME|SODA|COLA|COKE|SUGAR|(LESS|NORMAL|NO|WITH|EXTRA) ICE)\b/i
 export const isIce = (t: string) => /\b(ICE|ICES|AIS)\b/i.test(t) && !/\b(ICE ?CREAM|AIS ?KRIM|ICED|AISKRIM)\b/i.test(t) && !DRINK.test(t)
+// An item line is ice only when it plainly is ice we bought: it names the kind (cubes,
+// crushed, tube, batu), or says nothing but ice and its size. Any other word with "ice"
+// ("Matcha (ICE)", "Bandung Ais") is a drink from a restaurant (Eric, 25 Dec 2026).
+const ICE_KIND = /\b(CUBES?|CRUSH(ED)?|CRASH(ED)?|TUBES?|BATU|BABY|BABI|BALAY|BELAY)\b/i
+const ICE_PLAIN = /^(ICES?|AIS|PARD|SMALL|BIG|LARGE|BAGS?|PKTS?|PACKS?|PACKETS?|PCS|KGS?|KILO|G|TONG|\d+(KG|G)?|X)$/i
+export const isIceLine = (t: string) => isIce(t) && (ICE_KIND.test(t) || normal(t).split(' ').every(w => ICE_PLAIN.test(w)))
 export const isGas = (t: string) => /\bGAS\b/i.test(t) && /\b(\d+ ?KG|KG|TONG|TANK|CYLINDER|LPG)\b/i.test(t) && !/(REGULATOR|RGLT|HOSE|STOVE|DAPUR|BURNER|VALVE)/i.test(t)
 const sheetName = (names: string[], want: string) => names.find(n => normal(n) === normal(want)) ?? null
 
@@ -181,7 +187,7 @@ export function matchItem(ctx: Context, text: string): string | null {
   const known = knownItem(ctx, text)
   if (known) return known
   const names = ctx.items.map(i => i.name)
-  if (isIce(text)) return sheetName(names, 'ICE')
+  if (isIceLine(text)) return sheetName(names, 'ICE')
   if (isGas(text)) return sheetName(names, 'GAS TONG')
   return null
 }

@@ -172,7 +172,13 @@ export default async function Approvals() {
   const rest = yes.filter(p => p.agent_key !== 'stock-receipt' && p.agent_key !== 'stock-price')
   const waiting = yes.length + asking.length
   const today = todayISO()
-  const goes = (p: any) => (p.expenseOnly ? `to ${p.expense || 'Others'}` : 'to food cost')
+  // A bill whose lines are all non-stock is an expense too, even if filed before 25 Dec 2026.
+  const goes = (p: any) => {
+    const items = (p.lines ?? []) as { item?: string }[]
+    const other = items.filter(l => l.item === NOT_STOCK).length
+    if (p.expenseOnly || (other && other === items.length)) return `to ${p.expense || 'Others'}`
+    return other ? `to food cost, the rest to ${p.expense || 'Others'}` : 'to food cost'
+  }
 
   // One bill that needs a person: what's wrong in plain words, one main button, and the
   // less-used choices behind "Something wrong?".

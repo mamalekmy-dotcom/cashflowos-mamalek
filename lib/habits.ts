@@ -1,6 +1,6 @@
 import 'server-only'
 import { supabase } from './supabase'
-import { NOT_STOCK, normal, type LogRow } from './stock-logic'
+import { NOT_STOCK, isIceLine, normal, type LogRow } from './stock-logic'
 
 // What the bot learns from every recorded bill, so it asks less over time:
 //  • each supplier's usual items (a misread line matched to what they always sell)
@@ -62,6 +62,8 @@ export function usualItemFor(history: PastBill[], supplier: string, text: string
   const [top, next] = ranked
   if (!top || top[1] < 0.72) return null
   if (next && next[1] > top[1] - 0.15) return null
+  // One drink wrongly filed as ice must not teach the next one.
+  if (top[0] === 'ICE' && !isIceLine(text)) return null
   return top[0]
 }
 

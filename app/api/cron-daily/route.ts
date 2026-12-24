@@ -5,7 +5,7 @@ import { autoRecorded } from '@/lib/stock-pipeline'
 import { getRecords, getFunnel, isCashReceived, latestMonthSales, rm, todayISO, type Rec } from '@/lib/records'
 import { propose, proposeAndNotify, runAutopilot } from '@/lib/actions'
 import { SCHEDULED, type ProposalDraft } from '@/agents/registry'
-import { ensureMonth, stockConfigured, syncOpening } from '@/lib/stock-sheet'
+import { ensureMonth, OPENING_BY_HAND, stockConfigured, syncOpening } from '@/lib/stock-sheet'
 import { posConfigured } from '@/lib/geniuspos'
 import { syncPosDays } from '@/lib/pos-sync'
 import { syncStockSheet } from '@/lib/stock-import'
@@ -123,7 +123,7 @@ export async function GET(req: Request) {
   if (stockConfigured()) {
     const ym = today.slice(0, 7)
     const { data: closed } = await supabase.from('stock_closed').select('month').eq('month', ym).maybeSingle()
-    if (!closed) await syncOpening(ym).catch(e => console.error('[CFO] carry opening failed:', e))
+    if (!closed && !OPENING_BY_HAND.includes(ym)) await syncOpening(ym).catch(e => console.error('[CFO] carry opening failed:', e))
   }
 
   // Leave: fresh annual leave every 1 Jan (no carry forward), and Monday's

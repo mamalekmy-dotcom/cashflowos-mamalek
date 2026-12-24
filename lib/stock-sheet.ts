@@ -36,7 +36,13 @@ async function call<T>(action: string, body: Record<string, unknown> = {}): Prom
 export const sheetContext = (ym: string, date?: string) => call<Context>('context', { ym, date })
 export const addAlias = (kind: 'item' | 'supplier', text: string, target: string) => call('addAlias', { kind, text, target })
 export const ensureMonth = (ym: string) => call<{ created: boolean; stock: string; purchase: string }>('ensureMonth', { ym })
-export const syncOpening = (ym: string) => call<{ filled: number; blank: number }>('syncOpening', { ym })
+// Months whose opening is set by hand, so last month's closing must not be copied over it.
+// December 2026: November counted some packaging in cartons, December counts packets (Eric, 25 Dec 2026).
+export const OPENING_BY_HAND = ['2026-12']
+export const syncOpening = async (ym: string) => {
+  if (OPENING_BY_HAND.includes(ym)) throw new Error('this month\'s Opening was corrected by hand, so I left it as it is')
+  return call<{ filled: number; blank: number }>('syncOpening', { ym })
+}
 export const setPrice = (ym: string, item: string, price: number) => call<{ old: number; tab: string }>('setPrice', { ym, item, price })
 export const writeReceipt = (receipt: Record<string, unknown>) =>
   call<{ duplicate: boolean; link: string; wrote: number }>('writeReceipt', receipt)

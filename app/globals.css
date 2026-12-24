@@ -817,3 +817,40 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .bill-view::backdrop { background: rgba(0,0,0,.6); }
 .bill-view .btnrow { position: sticky; top: 0; justify-content: flex-end; }
 .bill-view img { display: block; width: 100%; height: auto; margin-top: 10px; border-radius: 8px; }
+
+/* Approvals: one short card per bill that needs an answer. */
+.btnrow.wrap { flex-wrap: wrap; align-items: center; }
+.btnrow.wrap select, .ask-type input, .fix-form input { min-height: 40px; border: 1px solid var(--line-2); border-radius: var(--r-8); padding: 8px 10px; font: inherit; font-size: 16px; background: var(--card); color: var(--ink); max-width: 100%; min-width: 0; }
+.ask-card { display: grid; gap: 12px; }
+.ask-card .btn, .done-card .btn { min-height: 42px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.ask-card .btn small { font-weight: 400; }
+.ask-top { display: flex; gap: 14px; align-items: center; }
+.ask-main { min-width: 0; }
+.ask-shop { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.ask-total { margin: 0; font-size: 20px; font-weight: 700; color: var(--ink); }
+.ask-q { margin: 0; font-size: 15px; line-height: 1.5; color: var(--ink); }
+.ask-list { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; color: var(--ink-soft); }
+.ask-list.warn, .ask-warn { color: #8A3E2D; }
+.ask-warn { margin: 0; font-size: 14px; }
+.ask-type label { font-size: 14px; color: var(--ink-soft); }
+.ask-type input { width: 110px; }
+.ask-more { font-size: 14px; }
+.ask-more summary { cursor: pointer; color: var(--ink-soft); padding: 6px 0; }
+.ask-more > :not(summary) { margin-top: 8px; }
+.bill-thumb { flex: none; width: 66px; height: 80px; padding: 0; position: relative; overflow: hidden; display: grid; place-items: center; text-align: center; border: 1px solid var(--line-2); border-radius: var(--r-8); background: var(--paper-2); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; text-decoration: none; }
+.bill-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.bill-thumb img + span { position: absolute; inset: auto 0 0; background: rgba(33,28,22,.72); color: #FFFDF9; padding: 2px 0; }
+.bill-thumb.none { cursor: default; color: var(--ink-soft); }
+.fix-form { display: grid; gap: 12px; margin-top: 8px; }
+.fix-form fieldset, .fix-top { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fix-top { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fix-form legend { font-size: 13px; font-weight: 600; padding: 0 0 4px; }
+.fix-form label { font-size: 12px; color: var(--ink-soft); display: grid; gap: 3px; }
+.fix-form input { width: 100%; }
+.done-card { margin-bottom: 24px; }
+.done-card > summary { cursor: pointer; }
+.done-card > summary .ac-role { display: block; margin-top: 2px; }
+.done-row { display: grid; gap: 8px; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.done-row .ask-shop span { font-weight: 400; }
+.fold { margin-top: 24px; }
+.fold > summary { cursor: pointer; }

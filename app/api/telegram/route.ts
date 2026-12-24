@@ -336,6 +336,19 @@ async function handleCallback(cb: any): Promise<Response> {
     return Response.json({ ok: true })
   }
 
+  // How many packets a line really is, on a card that can't be approved until it's known.
+  const count = data.match(/^sqn:(\d+):(\d+):(k|[\d.]+)$/)
+  if (count) {
+    await answerCallbackQuery(cbId, 'Saving…')
+    after(async () => {
+      const res = await import('@/lib/stock-pipeline')
+        .then(m => m.answerCount(Number(count[1]), Number(count[2]), count[3] === 'k' ? 'keep' : Number(count[3]), Number(fromId) || null))
+        .catch(e => { console.error('[CFO] count answer failed:', e); return { ok: false, message: 'The stock sheet was busy, nothing was saved. Tap your answer again.' } })
+      if (chatId) await sendMessage(chatId, `${res.ok ? '✅' : '⚠️'} ${res.message.replace(/&/g, '&amp;').replace(/</g, '&lt;')}`)
+    })
+    return Response.json({ ok: true })
+  }
+
   const [verb, idStr] = data.split(':')
   const actionId = Number(idStr)
   if (!Number.isFinite(actionId) || (verb !== 'apr' && verb !== 'rej')) {
@@ -358,6 +371,11 @@ async function handleCallback(cb: any): Promise<Response> {
     return Response.json({ ok: true })
   }
 
+  const ask = await import('@/lib/stock-pipeline').then(m => m.openAsk(actionId))
+  if (ask) {
+    await answerCallbackQuery(cbId, 'Answer the question on the card first.')
+    return Response.json({ ok: true })
+  }
   // ---- Approve ---- CAS first (the real guarantee), then ack + strip + execute.
   const claimed = await claim(actionId, fromId, 'executing')
   if (!claimed) {

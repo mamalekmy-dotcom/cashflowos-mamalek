@@ -5,7 +5,7 @@ import { sendMessage, sendWithButtons, editMessageText, getFilePath, downloadFil
 import { propose, proposeAndNotify, approveRow, claim, markExecuted, runAutopilot, executeClaimed, attachNotify, type ActionRow } from './actions'
 import { todayISO, rm } from './records'
 import {
-  NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, tooLow, toUsualUnit, toPackets, perUnit,
+  NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, tooLow, toUsualUnit, toPackets, perUnit, countAsks, askText, unitWord, type CountAsk,
   type Bill, type Context, type Spike,
 } from './stock-logic'
 import { sheetContext, addAlias, addItemRow, addSupplierColumn, setPrice, writeReceipt, removeReceipt, stockConfigured } from './stock-sheet'
@@ -260,7 +260,6 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
     const whole = row && Number(row.volume) === 1 && uom && !/^(G|GM|KG|ML|L)$/.test(uom)
     return { ...l, item, unit: whole ? uom : l.unit }
   }).map(l => toPackets(l, ctx)).map(l => toUsualUnit(l, ctx.log, bill.date || today))
-  const unitAsks = converted.map(x => x.ask).filter((x): x is string => Boolean(x))
   const lines = converted.map(x => x.line)
   const missing = lines.findIndex(l => !l.item)
   if (missing >= 0) {
@@ -292,32 +291,26 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
     return out('duplicate', `Duplicate: ${supplier} ${rm(bill.total ?? 0)} on this date is already recorded. Nothing was added twice.`)
   }
 
-  const spikes = spikesIn(lines, ctx.log, bill.date)
-  const problems = billProblems(bill, today)
-  if (!draft.amountOk) problems.push(...tooLow(lines, ctx, bill.date), ...unitAsks)
+  const { spikes, asks, problems, bigJump } = review(bill, lines, ctx, { checked: draft.amountOk })
   if (bill.handwritten && !draft.amountOk) problems.push('handwritten bill: check the numbers against the photo')
   if (draft.amountEdited) problems.push(`numbers typed by ${draft.amountBy || sender.name}; the bot had read ${rm(draft.amountWas ?? 0)}`)
-  const text = card(supplier, bill, lines, spikes, problems, ctx, draft)
-  const sheetPrices = offSheetPrice(lines, ctx)
+  const text = card(supplier, bill, lines, spikes, problems, ctx, draft, asks)
+  const sheetPrices = asks.length ? {} : offSheetPrice(lines, ctx)
   const payload = {
-    key, text, date: bill.date, supplier, printed: bill.supplier, invoice: bill.invoice, total: bill.total, lines, spikes,
+    key, text, date: bill.date, supplier, printed: bill.supplier, invoice: bill.invoice, total: bill.total, lines, spikes, tax: bill.tax ?? null,
     fileId: draft.fileId, storagePath: draft.storagePath, scanDocId: draft.scanDocId, mime: draft.mime, sentBy: sender.name,
     sheetPrices, expense: draft.expense, driveId: draft.driveId, driveLink: draft.driveLink,
+    asks, checks: problems, bigJump: bigJump.map(s => s.item), pricesShown: true,
   }
 
   // A clean bill goes straight in, like Escor: known supplier, every item matched (both
-  // checked above), not a duplicate (above), adds up, and no price more than 5% up. It is
-  // listed in the next 9am brief with an Undo button. Anything else still asks the owner.
-  // A price inside the item's own normal range (its top price over 90 days, +5%) is normal,
-  // even when it's above last month's: vegetables swing. Items with little history use 5%.
-  const bigJump = spikes.filter(s => {
-    if (s.percent <= AUTO_PRICE_JUMP_PCT) return false
-    const top = normalTop(ctx.log, s.item, s.unit, bill.date)
-    return !(top && s.price <= top * (1 + AUTO_PRICE_JUMP_PCT / 100))
-  })
-  if (!problems.length && !bigJump.length) {
+  // checked above), not a duplicate (above), adds up, and no price more than 50% up (Eric, 25 Dec 2026).
+  // It is listed on Approvals and in the next 9am brief with Undo. A price rise the owner
+  // should know about is told at once. Anything else asks.
+  if (!problems.length && !bigJump.length && !asks.length) {
     const done = await runAutopilot('stock-receipt', { ...payload, auto: true, idempotencyKey: `stock:${key}:auto` })
     if (done && done.result?.kind === 'stock_receipt') {
+      await tellPrices(done.row.id, payload, ctx)
       await sendMessage(sender.chatId, `✅ Recorded: ${esc(supplier)} ${rm(bill.total ?? 0)}, ${lines.length} item${lines.length > 1 ? 's' : ''}. It's in tomorrow's 9am brief with Undo.`)
       return out('recorded', `Recorded: ${supplier} ${rm(bill.total ?? 0)}, ${lines.length} item${lines.length > 1 ? 's' : ''}. All checks passed.`)
     }
@@ -336,12 +329,141 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
     chatId: sender.approvalChat,
     text,
     expiresInH: BILL_OPEN_H,
-    extraRows: id => [...sheetPriceRow(id, sheetPrices), [{ text: '🧾 Whole bill is not food', callback_data: `exc:${id}` }]],
+    extraRows: id => cardExtras(id, sheetPrices),
+    buttons: asks.length ? id => askRows(id, asks[0]) : undefined,
   })
   if (row && sender.approvalChat !== sender.chatId) {
     await sendMessage(sender.chatId, `📨 Got it: ${esc(supplier)} ${rm(bill.total ?? 0)}. Sent to the owner to approve.`)
   }
   return row ? out('waiting', `Read OK: ${supplier} ${rm(bill.total ?? 0)}. Waiting for the owner to approve.`) : out('error', 'Could not send this to the owner. Please try again.')
+}
+
+// What still needs a person on a food bill: price rises, lines whose count can't be
+// trusted (asked one by one), and anything else to check against the photo. `checked`: an
+// owner or whoever scanned it has checked the numbers. `keep`: items an owner said are right.
+type Line = Bill['lines'][number] & { item: string }
+function review(bill: Bill, lines: Line[], ctx: Context, o: { checked?: boolean; keep?: string[] } = {}) {
+  const keep = o.keep ?? []
+  const spikes = spikesIn(lines, ctx.log, bill.date)
+  const asks = countAsks(lines, ctx, bill.date, bill.total, keep)
+  const asked = new Set(asks.map(a => a.item))
+  const unclear = new Set(asks.filter(a => a.kind === 'missing').map(a => `unclear line: ${lines[a.index].text || 'no description'}`))
+  const problems = billProblems({ ...bill, lines }, todayISO()).filter(p => !unclear.has(p))
+  if (!o.checked) problems.push(...tooLow(lines.filter(l => !asked.has(l.item) && !keep.includes(l.item)), ctx, bill.date))
+  // A price inside the item's own normal range (its top price over 90 days, +5%) is normal
+  // even when it's above last month's: vegetables swing.
+  const above = (pct: number) => spikes.filter(s => {
+    if (s.percent <= pct || asked.has(s.item) || keep.includes(s.item)) return false
+    const top = normalTop(ctx.log, s.item, s.unit, bill.date)
+    return !(top && s.price <= top * (1 + PRICE_NEWS_PCT / 100))
+  })
+  return { spikes, asks, problems, bigJump: above(AUTO_PRICE_JUMP_PCT), news: above(PRICE_NEWS_PCT) }
+}
+
+const cardExtras = (id: number, prices: Record<string, number>): InlineKeyboard =>
+  [...sheetPriceRow(id, prices), [{ text: '🧾 Whole bill is not food', callback_data: `exc:${id}` }]]
+const shortQty = (n: number) => String(Math.round(n * 1000) / 1000)
+// The one question's answers. Approve is left out on purpose: it would record the wrong count.
+function askRows(id: number, a: CountAsk): InlineKeyboard {
+  const rows: InlineKeyboard = a.guesses.map(g => [{ text: `${shortQty(g.qty)} ${unitWord(a.unit)} (${g.note})`.slice(0, 60), callback_data: `sqn:${id}:${a.index}:${shortQty(g.qty)}` }])
+  if (a.kind === 'jump') rows.push([{ text: `${shortQty(a.qty ?? 0)} ${unitWord(a.unit)} is right, the price went up`.slice(0, 60), callback_data: `sqn:${id}:${a.index}:k` }])
+  rows.push([{ text: '🧾 Not food', callback_data: `exc:${id}` }, { text: '❌ Reject', callback_data: `rej:${id}` }])
+  return rows
+}
+
+// A bill that recorded itself with a noticeably higher price: say so once, with Undo.
+async function tellPrices(id: number, p: any, ctx: Context): Promise<void> {
+  const owner = process.env.OWNER_CHAT_ID?.trim()
+  const { news } = review({ ...p, type: 'bill', supplier: p.printed } as Bill, p.lines, ctx, { checked: true })
+  if (!owner || !news.length) return
+  await sendWithButtons(owner, [
+    `🔺 <b>Price up</b>, ${esc(p.printed || p.supplier)} ${rm(Number(p.total) || 0)}, already recorded:`,
+    ...news.map(s => `• ${esc(s.item)}: ${s.base.toFixed(2)} → <b>${s.price.toFixed(2)}</b>${s.unit ? ` per ${esc(s.unit)}` : ''} (+${s.percent}%)`),
+    'The stock sheet has the new price. Nothing to do unless it looks wrong.',
+  ].join('\n'), [[{ text: '↩️ Undo this bill', callback_data: `sun:${id}` }]])
+}
+
+// Is a waiting card still on a question? It can't be approved until that is answered.
+export async function openAsk(id: number): Promise<string | null> {
+  const { data } = await supabase.from('agent_actions').select('payload').eq('id', id).eq('agent_key', 'stock-receipt').eq('status', 'proposed').maybeSingle()
+  const a = data?.payload?.asks?.[0] as CountAsk | undefined
+  return a && !data?.payload?.expenseOnly ? askText(a) : null
+}
+
+type CardAnswer = { ok: boolean; message: string }
+// "How many packets is it?" answered: the amount stays as billed, the price follows.
+// Then the next question, a last look, or straight in.
+export async function answerCount(id: number, index: number, qty: number | 'keep', approverId: number | null): Promise<CardAnswer> {
+  const row = await loadReceipt(id)
+  const a = (row?.payload?.asks as CountAsk[] | undefined)?.[0]
+  if (!row || row.status !== 'proposed' || !a) return { ok: false, message: 'Already handled.' }
+  if (a.index !== index) return { ok: false, message: 'That was already answered. Refresh to see the next question.' }
+  const p = row.payload
+  if (qty === 'keep' && a.kind !== 'jump') return { ok: false, message: 'Type how many it is.' }
+  if (qty !== 'keep' && !(qty > 0 && qty < 1_000_000)) return { ok: false, message: 'Type a number above 0.' }
+  const lines = (p.lines as Line[]).map((l, i) => (i !== index || qty === 'keep' ? l
+    : { ...l, qty, unit: a.unit, amount: a.amount, price: Math.round((a.amount / qty) * 10000) / 10000 }))
+  // Remembered only when the price per packet makes sense.
+  if (a.kind === 'pieces' && qty !== 'keep' && a.qty && a.usual && a.amount / qty >= a.usual * 0.5 && a.amount / qty <= a.usual * 2) {
+    const per = a.qty / qty
+    if (per > 1 && Number.isInteger(per)) await addAlias('each', a.item, String(per)).catch(e => console.error('[CFO] pack size not saved:', e))
+  }
+  // A typed count is still checked: 1,000 for 100 leaves a price far under the usual one.
+  const each = qty === 'keep' ? 0 : a.amount / qty
+  const odd = a.kind !== 'jump' && each > 0 && a.usual && (each < a.usual * 0.5 || each > a.usual * 2)
+    ? [`${a.item}: ${shortQty(qty as number)} ${a.unit} makes RM ${each.toFixed(2)} each, usually RM ${a.usual.toFixed(2)}. Check the count`.replace('  ', ' ')] : []
+  return settle(row, { ...p, lines, keep: qty === 'keep' ? [...(p.keep ?? []), a.item] : p.keep }, approverId, false, odd)
+}
+
+// An owner corrected the numbers on a waiting bill. It records once they add up.
+export async function correctCard(id: number, edit: { date: string; total: number; lines: AmountLine[] }, approverId: number | null): Promise<CardAnswer> {
+  const row = await loadReceipt(id)
+  if (!row || row.status !== 'proposed') return { ok: false, message: 'Already handled.' }
+  const p = row.payload
+  const total = cleanNum(edit.total)
+  if (!total) return { ok: false, message: 'Type the bill total.' }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(edit.date) || edit.date > todayISO()) return { ok: false, message: 'Pick the date on the bill, not after today.' }
+  if (edit.lines.length !== (p.lines ?? []).length) return { ok: false, message: 'The bill changed. Refresh the page and try again.' }
+  const lines = (p.lines as Line[]).map((l, i) => {
+    const e = edit.lines[i]
+    // Four decimals on a price: RM 1.0556 a packet is real.
+    const price = Number.isFinite(Number(e.price)) && Number(e.price) > 0 ? Math.round(Number(e.price) * 10000) / 10000 : null
+    return { ...l, qty: cleanNum(e.qty), price, amount: cleanNum(e.amount) }
+  })
+  const next = { ...p, lines, total, date: edit.date }
+  if (!p.expenseOnly) {
+    const wrong = billProblems({ ...next, type: 'bill', supplier: p.printed } as Bill, todayISO())
+    if (wrong.length) return { ok: false, message: `Not recorded yet: ${wrong[0]}.` }
+  }
+  return settle(row, next, approverId, true)
+}
+
+async function settle(row: any, p: any, approverId: number | null, checked = false, extra: string[] = []): Promise<CardAnswer> {
+  const locked = p.date ? await lockedReason(ymOf(p.date)) : null
+  if (locked) return { ok: false, message: `${locked}: not recorded.` }
+  const bill = { type: 'bill', supplier: p.printed ?? p.supplier, invoice: p.invoice ?? '', date: p.date, total: p.total, tax: p.tax ?? null, lines: p.lines } as Bill
+  const ctx = await sheetContext(ymOf(p.date || todayISO()), p.date || undefined)
+  const r = p.expenseOnly ? { spikes: [], asks: [], problems: [], bigJump: [] } : review(bill, p.lines, ctx, { checked, keep: p.keep })
+  // Warnings the numbers can't clear by themselves stay until an owner has looked.
+  const stay = checked ? [] : ((p.checks ?? []) as string[]).filter(c => /^(handwritten|numbers typed)/.test(c))
+  const checks = [...new Set([...r.problems, ...stay, ...extra])]
+  // A new date or total is a new key; a confirmed second delivery keeps its own.
+  const key = String(p.key).includes('-2nd-') ? p.key : billKey(p.expenseOnly ? bill.supplier : p.supplier, bill)
+  if (key !== p.key && (ctx.log.some(l => l.key === key) || (await isPending(key)))) return { ok: false, message: 'A bill with this date and total is already recorded. Reject this one if it is the same.' }
+  const text = p.expenseOnly ? p.text : card(p.supplier, bill, p.lines, r.spikes, checks, ctx, { scanDocId: p.scanDocId, sender: { name: p.sentBy }, expense: p.expense } as Draft, r.asks)
+  const next = { ...p, key, text, spikes: r.spikes, asks: r.asks, checks, bigJump: r.bigJump.map(s => s.item), sheetPrices: {} }
+  const { data: saved } = await supabase.from('agent_actions').update({ payload: next }).eq('id', row.id).eq('status', 'proposed').select('id')
+  if (!saved?.length) return { ok: false, message: 'Already handled.' }
+  const rewrite = async (t: string, kb?: InlineKeyboard) => { if (row.notify_chat_id && row.notify_message_id) await editMessageText(row.notify_chat_id, row.notify_message_id, t, kb) }
+  if (r.asks.length) { await rewrite(text, askRows(row.id, r.asks[0])); return { ok: true, message: 'Saved. One more question on this bill.' } }
+  if (!checked && (checks.length || r.bigJump.length)) { await rewrite(text, [...approveRow(row.id), ...cardExtras(row.id, {})]); return { ok: true, message: 'Saved. One last look before it records.' } }
+  const claimed = await claim(row.id, approverId, 'executing')
+  if (!claimed) return { ok: false, message: 'Already handled.' }
+  const outcome = await executeClaimed(claimed)
+  if (outcome.ok && p.scanDocId) await supabase.from('documents').update({ amount: p.total }).eq('id', p.scanDocId)
+  const done = outcome.ok ? `✅ Recorded: ${esc(p.printed || p.supplier)} ${rm(Number(p.total) || 0)}.` : `⚠️ Not recorded: ${esc(outcome.error ?? '')}`
+  await rewrite(outcome.ok ? `${text.replace(/\n\nApprove to [^\n]*$/, '')}\n\n${done}` : done)
+  return { ok: outcome.ok, message: outcome.ok ? `Recorded: ${p.printed || p.supplier} ${rm(Number(p.total) || 0)}.` : `Not recorded: ${outcome.error}. Send the bill again.` }
 }
 
 // The sorter's answer with the owner's habit for this shop: `expense` when it can be filed
@@ -398,7 +520,7 @@ async function fileExpenseBill(draft: Draft, ctx: Context, today: string, draftI
     key, text, date: bill.date, supplier: name, printed: name, invoice: bill.invoice, total: bill.total,
     lines: bill.lines.map(l => ({ ...l, item: NOT_STOCK })), spikes: [], expenseOnly: true, expense: draft.expense,
     fileId: draft.fileId, storagePath: draft.storagePath, scanDocId: draft.scanDocId, mime: draft.mime, sentBy: sender.name,
-    driveId: draft.driveId, driveLink: draft.driveLink,
+    driveId: draft.driveId, driveLink: draft.driveLink, checks: problems,
   }
   if (!problems.length) {
     const done = await runAutopilot('stock-receipt', { ...payload, auto: true, idempotencyKey: `stock:${key}:auto` })
@@ -467,6 +589,7 @@ export async function setBillCategory(id: number, category: string, approverId: 
     await dropAppCopies(p)
     await supabase.from('agent_actions').update({ payload: next, result }).eq('id', id)
     const prices = await dropPriceCards(p.key, approverId)
+    await restorePrices(p, row.result)
     await rememberHabit(name, category).catch(() => {})
     return `📂 ${esc(name)} ${rm(Number(p.total) || 0)} moved to ${esc(category)}, out of the stock sheet and COGS.${prices ? ' Its price-up card is closed too.' : ''}`
   }
@@ -482,7 +605,7 @@ export async function setBillCategory(id: number, category: string, approverId: 
     return `✏️ ${esc(name)} ${rm(Number(p.total) || 0)} moved to ${esc(category)}.`
   }
   const next = {
-    ...p, expense: category, expenseOnly: true, spikes: [], sheetPrices: {},
+    ...p, expense: category, expenseOnly: true, spikes: [], sheetPrices: {}, asks: [], checks: [], bigJump: [],
     key: p.expenseOnly ? p.key : billKey(name, { invoice: p.invoice, date: p.date, total: p.total } as Bill),
     lines: (p.lines ?? []).map((l: any) => ({ ...l, item: NOT_STOCK })),
   }
@@ -494,6 +617,20 @@ export async function setBillCategory(id: number, category: string, approverId: 
   if (!outcome.ok) return `⚠️ It could not be filed: ${esc(outcome.error ?? '')}. Send the bill again.`
   await rememberHabit(name, category).catch(() => {})
   return `📂 ${esc(name)} ${rm(Number(p.total) || 0)} filed to ${esc(category)}. Nothing in COGS.`
+}
+
+// Prices a bill changed when it went in, put back when it comes out, unless the sheet has
+// moved on since.
+async function restorePrices(p: any, result: any): Promise<void> {
+  const set = (result?.prices ?? []) as { item: string; old: number; price: number }[]
+  if (!set.length || !p.date) return
+  try {
+    const ctx = await sheetContext(ymOf(p.date))
+    for (const s of set) {
+      const now = Number(ctx.items.find(i => i.name === s.item)?.price)
+      if (s.old > 0 && Math.abs(now - s.price) < 0.005) await setPrice(ymOf(p.date), s.item, s.old)
+    }
+  } catch (e) { console.error('[CFO] old prices not put back:', e) }
 }
 
 // Price-up cards still waiting from a bill that no longer counts: closed, prices untouched.
@@ -689,7 +826,7 @@ export async function useSheetPrices(id: number): Promise<string> {
   const ctx = await sheetContext(ymOf(p.date), p.date)
   const spikes = spikesIn(lines, ctx.log, p.date)
   const text = card(p.supplier, bill, lines, spikes, billProblems(bill, todayISO()), ctx, { scanDocId: p.scanDocId, sender: { name: p.sentBy }, expense: p.expense } as Draft)
-  const payload = { ...p, lines, total, spikes, text, key: billKey(p.supplier, bill), sheetPrices: {} }
+  const payload = { ...p, lines, total, spikes, text, key: billKey(p.supplier, bill), sheetPrices: {}, checks: billProblems(bill, todayISO()), bigJump: [] }
 
   const { data: saved } = await supabase.from('agent_actions').update({ payload }).eq('id', id).eq('status', 'proposed').select('id')
   if (!saved?.length) return 'This bill is already decided.'
@@ -697,7 +834,7 @@ export async function useSheetPrices(id: number): Promise<string> {
   return `Changed to the sheet price. Total now ${rm(total)}.`
 }
 
-function card(supplier: string, bill: Bill, lines: (Bill['lines'][number] & { item: string })[], spikes: Spike[], problems: string[], ctx: Context, draft: Draft): string {
+function card(supplier: string, bill: Bill, lines: (Bill['lines'][number] & { item: string })[], spikes: Spike[], problems: string[], ctx: Context, draft: Draft, asks: CountAsk[] = []): string {
   const body = lines.map(l =>
     l.item === NOT_STOCK
       ? `• ${esc(l.text)}: Others${draft.expense ? ` → ${esc(draft.expense)}` : ''}, RM${l.amount?.toFixed(2) ?? '?'}`
@@ -715,6 +852,7 @@ function card(supplier: string, bill: Bill, lines: (Bill['lines'][number] & { it
     }))
   }
   if (problems.length) parts.push('', ...problems.map(p => `⚠️ ${esc(p)}`))
+  if (asks.length) return [...parts, '', `❓ <b>${esc(askText(asks[0]))}</b>`, 'Tap one, or type another number in the app: Approvals.'].join('\n')
   // Ice and gas bills are often keyed into the sheet by hand as well, so ask before adding.
   // OTHERS holds many unrelated bills a day, so money already there says nothing about this one.
   const already = supplier === OTHERS ? undefined : ctx.filled?.find(f => f.supplier === supplier && f.amount > 0)
@@ -1139,10 +1277,16 @@ export async function recordReceipt(p: any) {
   }
 
   const owner = process.env.OWNER_CHAT_ID?.trim()
-  if (p.auto) {
-    for (const s of (p.spikes ?? []) as Spike[]) await setPrice(ymOf(p.date), s.item, s.price).catch(e => console.error('[CFO] auto price update failed:', s.item, e))
+  // The price rise was small, or on the card the owner just said yes to: no second card.
+  const prices: { item: string; old: number; price: number }[] = []
+  const direct = p.auto || p.pricesShown
+  if (direct && !p.keepPrice) {
+    for (const s of (p.spikes ?? []) as Spike[]) {
+      const res = await setPrice(ymOf(p.date), s.item, s.price).catch(e => { console.error('[CFO] price update failed:', s.item, e); return null })
+      if (res) prices.push({ item: s.item, old: Number(res.old) || 0, price: s.price })
+    }
   }
-  for (const s of (p.auto ? [] : p.spikes ?? []) as Spike[]) {
+  for (const s of (direct ? [] : p.spikes ?? []) as Spike[]) {
     if (!owner) break
     const text =
       `🔺 <b>Price up: ${esc(s.item)}</b>\n` +
@@ -1164,7 +1308,7 @@ export async function recordReceipt(p: any) {
     await supabase.from('documents').update({ status: 'filed' }).eq('id', p.scanDocId).eq('status', 'new')
     await supabase.from('documents').update({ merchant: p.supplier }).eq('id', p.scanDocId).is('merchant', null)
   }
-  return { kind: 'stock_receipt', supplier: p.supplier, total: p.total, wrote: res.wrote, link: res.link, photoSaved: Boolean(res.link) }
+  return { kind: 'stock_receipt', supplier: p.supplier, total: p.total, wrote: res.wrote, link: res.link, photoSaved: Boolean(res.link), prices }
 }
 
 // A bill that is all expense: one line on the Management Report. The stock sheet, COGS and
@@ -1193,7 +1337,8 @@ export async function changePrice(p: any) {
 }
 
 // ---------------------------------------------------------------- auto-recorded bills
-export const AUTO_PRICE_JUMP_PCT = 5
+export const AUTO_PRICE_JUMP_PCT = 50 // above this, an owner looks first
+const PRICE_NEWS_PCT = 5 // above this, the owner is told
 
 export type AutoBill = { id: number; supplier: string; total: number; invoice: string; date: string; items: number; sentBy: string; expense: string }
 
@@ -1217,6 +1362,7 @@ export async function undoBill(id: number): Promise<string> {
   const res = p.expenseOnly ? { removed: true } : await removeReceipt(p.key)
   await dropAppCopies(p)
   await dropPriceCards(p.key, null)
+  await restorePrices(p, row.result)
   await dropFromDrive(p.driveId)
   await supabase.from('agent_actions').update({ result: { ...row.result, removed: true, removedAt: new Date().toISOString() } }).eq('id', id)
   return `↩️ Undone: ${p.printed || p.supplier} ${rm(Number(p.total) || 0)}${res.removed ? '' : ' (it was not in the stock sheet)'}. Send the bill again if it needs recording.`

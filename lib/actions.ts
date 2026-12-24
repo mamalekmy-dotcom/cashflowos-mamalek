@@ -292,10 +292,12 @@ export async function proposeAndNotify(args: {
   expiresInH?: number
   // More buttons under Approve/Reject, built once the row's id is known.
   extraRows?: (id: number) => InlineKeyboard
+  // Buttons instead of Approve/Reject, for a card that asks a question first.
+  buttons?: (id: number) => InlineKeyboard
 }): Promise<ActionRow | null> {
   const row = await propose(args)
   if (!row) return null // duplicate — already proposed, don't send a second message
-  const keyboard: InlineKeyboard = [...approveRow(row.id), ...(args.extraRows?.(row.id) ?? [])]
+  const keyboard: InlineKeyboard = args.buttons ? args.buttons(row.id) : [...approveRow(row.id), ...(args.extraRows?.(row.id) ?? [])]
   const messageId = await sendWithButtons(args.chatId, args.text, keyboard)
   if (messageId != null) await attachNotify(row.id, args.chatId, messageId)
   return row

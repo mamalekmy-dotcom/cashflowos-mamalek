@@ -1,5 +1,5 @@
 import { supabase, supabaseConfigured } from '@/lib/supabase'
-import { rm } from '@/lib/records'
+import { rm, todayISO } from '@/lib/records'
 import { getCurrentUser } from '@/lib/auth'
 import Empty from '@/app/_components/Empty'
 import ApproveButtons from '@/app/_components/ApproveButtons'
@@ -7,6 +7,10 @@ import { draftQuestions } from '@/lib/draft-question'
 import DraftAnswer from './DraftAnswer'
 import NotFood from './NotFood'
 import ViewBill from './ViewBill'
+import CountAnswer from './CountAnswer'
+import FixNumbers from './FixNumbers'
+import TapTwice from './TapTwice'
+import { NOT_STOCK, askText, unitWord, type CountAsk, type Spike } from '@/lib/stock-logic'
 import { categories } from '@/lib/expenses'
 
 export const dynamic = 'force-dynamic'
@@ -29,6 +33,8 @@ type HistItem = { when: string; agent: string; outcome: string; note: string }
 const plain = (t: string) => t.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
 const when = (iso: string) => new Date(iso).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: '2-digit', hour: 'numeric', minute: '2-digit' })
 
+const day = (iso?: string) => (iso ? new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : 'no date')
+
 function describePayload(p: any): string {
   if (!p || typeof p !== 'object') return 'A proposed action.'
   // A bill still waiting for a supplier, item or category answer on Telegram.
@@ -41,6 +47,19 @@ function describePayload(p: any): string {
   if (p.text) return plain(String(p.text))
   return bits.length ? bits.join(' · ') : 'A proposed action.'
 }
+
+// A check in plain words. Older cards only have it inside their Telegram text.
+function checksOf(p: any): string[] {
+  const raw: string[] = p?.checks ?? plain(String(p?.text ?? '')).split('\n').filter(l => l.startsWith('⚠️')).map(l => l.replace(/^⚠️\s*/, ''))
+  return raw.map(c => {
+    const sum = c.match(/^lines add to (?:RM )?([\d.,]+), bill says (?:RM )?([\d.,]+)$/)
+    if (sum) return `The lines add to RM ${sum[1]} but the total says RM ${sum[2]}.`
+    if (c.startsWith('unclear line: ')) return `Couldn't read the quantity or price of: ${c.slice(14)}.`
+    if (c.startsWith('handwritten')) return 'Handwritten: check the numbers against the photo.'
+    return c.charAt(0).toUpperCase() + c.slice(1) + (/[.?!]$/.test(c) ? '' : '.')
+  })
+}
+const up = (s: Spike) => `${s.item}: RM ${s.base.toFixed(2)} → RM ${s.price.toFixed(2)}${s.unit ? ` per ${s.unit}` : ''}, up ${s.percent}%`
 
 // Map any status/outcome word to one of the .pill colour classes in globals.css.
 function pill(word: string): string {
@@ -136,10 +155,10 @@ export default async function Approvals() {
   // Photos are private, so each link only lasts an hour.
   const paths = [...new Set([...yes, ...asking, ...recent].map(p => photoOf(p.payload)).filter((x): x is string => Boolean(x)))]
   const { data: signed } = paths.length ? await supabase.storage.from('vault').createSignedUrls(paths, 3600) : { data: [] }
-  const view = (p: { payload: any }, name: string) => {
+  const view = (p: { payload: any }, name: string, thumb = false) => {
     const url = signed?.find(s => s.path === photoOf(p.payload))?.signedUrl
     const pdf = String(p.payload?.mime ?? '').includes('pdf')
-    return <ViewBill src={url && !pdf ? url : undefined} link={(pdf ? url : undefined) ?? p.payload?.driveLink ?? undefined} name={name} />
+    return <ViewBill thumb={thumb} src={url && !pdf ? url : undefined} link={(pdf ? url : undefined) ?? p.payload?.driveLink ?? undefined} name={name} />
   }
   // A possible duplicate shows both photos, NEW and EARLIER, side by side.
   const sign = async (path?: string) => (path ? (await supabase.storage.from('vault').createSignedUrl(path, 3600)).data?.signedUrl : undefined)
@@ -148,87 +167,139 @@ export default async function Approvals() {
     dupPics.set(p.id, { mine: await sign(p.payload.storagePath), theirs: await sign(p.payload.dupTwin.storagePath), link: p.payload.dupTwin.driveLink })
   }))
 
+  const bills = yes.filter(p => p.agent_key === 'stock-receipt')
+  const prices = yes.filter(p => p.agent_key === 'stock-price')
+  const rest = yes.filter(p => p.agent_key !== 'stock-receipt' && p.agent_key !== 'stock-price')
+  const waiting = yes.length + asking.length
+  const today = todayISO()
+  const goes = (p: any) => (p.expenseOnly ? `to ${p.expense || 'Others'}` : 'to food cost')
+
+  // One bill that needs a person: what's wrong in plain words, one main button, and the
+  // less-used choices behind "Something wrong?".
+  const billCard = (p: Pending) => {
+    const b = p.payload
+    const name = b.printed || b.supplier || 'Bill'
+    const ask = b.expenseOnly ? undefined : (b.asks as CountAsk[] | undefined)?.[0]
+    const checks = checksOf(b)
+    const spikes = (b.spikes ?? []) as Spike[]
+    const big = Boolean(b.pricesShown && (b.bigJump ?? []).length)
+    return (
+      <div className="agent-card ask-card" key={p.id}>
+        <div className="ask-top">
+          {view(p, name, true)}
+          <div className="ask-main">
+            <p className="ask-shop">{name}</p>
+            <p className="ask-total">{rm(Number(b.total) || 0)}</p>
+            <p className="ac-role">{day(b.date)}{b.sentBy ? `, sent by ${b.sentBy}` : ''} · goes {goes(b)}</p>
+          </div>
+        </div>
+        {ask ? <p className="ask-q">{askText(ask)}</p> : null}
+        {!ask && checks.length ? <ul className="ask-list warn">{checks.map(c => <li key={c}>{c}</li>)}</ul> : null}
+        {!ask && spikes.length ? <ul className="ask-list">{spikes.map(s => <li key={s.item}>{up(s)}</li>)}</ul> : null}
+        {ask
+          ? <CountAnswer key={`${p.id}-${ask.index}-${ask.kind}`} id={p.id} index={ask.index} unit={unitWord(ask.unit)} guesses={ask.guesses} keep={ask.kind === 'jump' ? `${ask.qty}${ask.unit ? ` ${unitWord(ask.unit)}` : ''} is right, the price went up` : undefined} />
+          : <ApproveButtons id={p.id} no={null} yes={b.expenseOnly ? `${checks.length ? 'Numbers are right, file' : 'File'} to ${b.expense || 'Others'}` : big ? 'Record and use the new price' : checks.length ? 'Numbers are right, record it' : 'Record as food'} keep={big ? 'Record, keep the old price' : undefined} />}
+        <details className="ask-more">
+          <summary>Something wrong?</summary>
+          <NotFood id={p.id} categories={lines} usual={b.expenseOnly ? undefined : b.expense} label={b.expenseOnly ? 'Move to another expense' : 'Whole bill is not food. Move to'} />
+          <details>
+            <summary>Fix the numbers</summary>
+            <FixNumbers id={p.id} date={b.date || ''} total={b.total ?? null} today={today}
+              rows={(b.lines ?? []).map((l: any) => ({ text: l.item && l.item !== NOT_STOCK ? l.item : l.text || 'Item', qty: l.qty ?? null, unit: l.unit || '', price: l.price ?? null, amount: l.amount ?? null }))} />
+          </details>
+          <TapTwice id={p.id} what="reject" />
+        </details>
+      </div>
+    )
+  }
+
   return (
     <>
       <h1 className="ph">Approvals</h1>
-      <p className="cap">What your robots want to do — approve or reject here, or from Telegram. Same decision either way.</p>
+      <p className="cap">Good bills record themselves. Only the ones with a real question wait for you.</p>
 
-      {/* ---- Pending: the "needs your YES" list ---- */}
-      <p className="rowlabel">Needs your YES{yes.length ? ` (${yes.length})` : ''}</p>
-      {!supabaseConfigured ? (
-        <Empty />
-      ) : yes.length === 0 ? (
-        <div className="empty">All clear — nothing is waiting for your yes right now.</div>
-      ) : (
-        yes.map(p => (
-          <div className="agent-card" key={p.id}>
-            <p className="ac-name">
-              <span>{describePayload(p.payload)}</span>
-              <span className="pill proposed">needs your YES</span>
-            </p>
-            <p className="ac-role">
-              From <b>{p.agent_key}</b> · sent {when(p.proposed_at)} · <b>expires {when(p.expires_at)}</b>
-            </p>
-            <div style={{ marginTop: 12 }}>
-              <div className="btnrow" style={{ marginBottom: 8 }}>{view(p, p.payload?.printed || p.payload?.merchant || 'bill')}</div>
-              <ApproveButtons id={p.id} />
-              {p.agent_key === 'stock-receipt' ? <NotFood id={p.id} categories={lines} usual={p.payload?.expense} /> : null}
-            </div>
-          </div>
-        ))
-      )}
-
-      {/* ---- Bills stuck on a question in Telegram ---- */}
-      {asking.length ? (
-        <>
-          <p className="rowlabel" style={{ marginTop: 28 }}>Waiting for your answer on Telegram ({asking.length})</p>
-          <p className="cap">These bills are not recorded yet. Answer here or in Telegram, whichever is easier. After each answer the bot asks the next question, or sends the Approve card (it shows up under Needs your YES after a refresh).</p>
-          {asking.map(p => {
-            const q = questions.get(p.id)
-            const pics = dupPics.get(p.id)
+      {/* ---- Done without you: look, undo or move ---- */}
+      {recent.length ? (
+        <details className="agent-card done-card">
+          <summary>
+            <b>{recent.length} bill{recent.length > 1 ? 's' : ''} recorded in the last {RECENT_DAYS} days</b>
+            <span className="ac-role">{rm(recent.reduce((s, r) => s + (Number(r.payload.total) || 0), 0))} · tap to view, move or undo</span>
+          </summary>
+          {recent.map(r => {
+            const name = r.payload.printed || r.payload.supplier || 'Bill'
+            const higher = ((r.payload.spikes ?? []) as Spike[]).filter(s => s.percent > 5)
             return (
-              <div className="agent-card" key={p.id}>
-                <p className="ac-name"><span>{describePayload(p.payload)}</span><span className={`pill ${q?.kind === 'duplicate' ? 'overdue' : 'proposed'}`}>{q?.kind === 'duplicate' ? 'possible duplicate' : 'question open'}</span></p>
-                {pics ? (
-                  <div className="twin-card wait" style={{ marginTop: 8 }}>
-                    <div className="twin-pics">
-                      <figure>{pics.mine ? <a href={pics.mine} target="_blank" rel="noreferrer"><img src={pics.mine} alt="New bill" /></a> : <span className="scan-pdf">No photo</span>}<figcaption>NEW</figcaption></figure>
-                      <figure>{pics.theirs ? <a href={pics.theirs} target="_blank" rel="noreferrer"><img src={pics.theirs} alt="Earlier bill" /></a> : pics.link ? <a className="scan-pdf" href={pics.link} target="_blank" rel="noreferrer">Open</a> : <span className="scan-pdf">No photo</span>}<figcaption>EARLIER</figcaption></figure>
-                    </div>
-                  </div>
-                ) : null}
-                <p className="ac-role">Sent {when(p.proposed_at)} · <b>expires {when(p.expires_at)}</b></p>
-                <div className="btnrow" style={{ margin: '8px 0' }}>{view(p, p.payload?.bill?.supplier || 'bill')}</div>
-                {q ? <DraftAnswer id={p.id} ask={q.ask} choices={q.choices} newItem={q.newItem} /> : <p className="ac-lastrun">Could not read the stock sheet just now. Refresh to try again.</p>}
+              <div className="done-row" key={r.id}>
+                <p className="ask-shop">{name} <span>{rm(Number(r.payload.total) || 0)}</span></p>
+                <p className="ac-role">{day(r.payload.date)} · {goes(r.payload)}{r.payload.auto ? '' : ' · an owner said yes'}</p>
+                {higher.length ? <ul className="ask-list">{higher.map(s => <li key={s.item}>{up(s)}</li>)}</ul> : null}
+                <div className="btnrow wrap">
+                  {view(r, name)}
+                  <TapTwice id={r.id} what="undo" />
+                </div>
+                <NotFood id={r.id} categories={lines} label={r.payload.expenseOnly ? 'Move to another expense' : 'Not food? Move to'} />
               </div>
             )
           })}
-        </>
-      ) : null}
-
-      {/* ---- Recorded lately: look again, or move a bill that isn't food ---- */}
-      {recent.length ? (
-        <details style={{ marginTop: 28 }}>
-          <summary className="rowlabel" style={{ cursor: 'pointer' }}>Recorded in the last {RECENT_DAYS} days ({recent.length}): fix a mistake</summary>
-          <p className="cap">Approved a bill that isn&apos;t food? Pick the expense and it moves out of the stock sheet and COGS, onto the Management Report.</p>
-          {recent.map(r => (
-            <div className="agent-card" key={r.id}>
-              <p className="ac-name">
-                <span>{[r.payload.printed || r.payload.supplier, r.payload.date, rm(Number(r.payload.total) || 0)].filter(Boolean).join(' · ')}</span>
-                <span className="pill executed">{r.payload.expenseOnly ? r.payload.expense || 'Others' : 'stock sheet'}</span>
-              </p>
-              <p className="ac-role">{(r.payload.lines ?? []).slice(0, 6).map((l: any) => (l.item && l.item !== '(not stock)' ? l.item : l.text)).join(', ')}</p>
-              <div className="btnrow" style={{ marginTop: 8 }}>{view(r, r.payload.printed || r.payload.supplier || 'bill')}</div>
-              <NotFood id={r.id} categories={lines} usual={r.payload.expense} />
-            </div>
-          ))}
         </details>
       ) : null}
 
+      <p className="rowlabel">{waiting ? `${waiting} need${waiting > 1 ? '' : 's'} your answer` : 'Your answer'}</p>
+      {!supabaseConfigured ? <Empty /> : !waiting ? <div className="empty">Nothing needs you right now.</div> : null}
+
+      {bills.map(billCard)}
+
+      {/* ---- Bills stuck on a question, also asked in Telegram ---- */}
+      {asking.map(p => {
+        const q = questions.get(p.id)
+        const pics = dupPics.get(p.id)
+        const b = p.payload?.bill ?? {}
+        return (
+          <div className="agent-card ask-card" key={p.id}>
+            <div className="ask-top">
+              {pics ? null : view(p, b.supplier || 'bill', true)}
+              <div className="ask-main">
+                <p className="ask-shop">{b.supplier || 'Shop name not readable'}</p>
+                <p className="ask-total">{b.total != null ? rm(Number(b.total)) : 'No total'}</p>
+                <p className="ac-role">{day(b.date)}{p.payload?.sender?.name ? `, sent by ${p.payload.sender.name}` : ''}{q?.kind === 'duplicate' ? ' · possible duplicate' : ''}</p>
+              </div>
+            </div>
+            {pics ? (
+              <div className="twin-card wait" style={{ marginTop: 8 }}>
+                <div className="twin-pics">
+                  <figure>{pics.mine ? <a href={pics.mine} target="_blank" rel="noreferrer"><img src={pics.mine} alt="New bill" /></a> : <span className="scan-pdf">No photo</span>}<figcaption>NEW</figcaption></figure>
+                  <figure>{pics.theirs ? <a href={pics.theirs} target="_blank" rel="noreferrer"><img src={pics.theirs} alt="Earlier bill" /></a> : pics.link ? <a className="scan-pdf" href={pics.link} target="_blank" rel="noreferrer">Open</a> : <span className="scan-pdf">No photo</span>}<figcaption>EARLIER</figcaption></figure>
+                </div>
+              </div>
+            ) : null}
+            {q ? <DraftAnswer id={p.id} ask={q.ask} choices={q.choices} newItem={q.newItem} /> : <p className="ac-lastrun">Could not read the stock sheet just now. Refresh to try again.</p>}
+          </div>
+        )
+      })}
+
+      {/* ---- Price rises from before 25 Dec 2026 ---- */}
+      {prices.map(p => (
+        <div className="agent-card ask-card" key={p.id}>
+          <p className="ask-shop">New price for {p.payload?.item ?? 'an item'}?</p>
+          <p className="ac-role">{plain(String(p.payload?.text ?? '')).split('\n').slice(1).filter(l => !l.startsWith('Approve updates')).join(' ')}</p>
+          <div style={{ marginTop: 12 }}><ApproveButtons id={p.id} yes="Use the new price" no="Keep the old price" /></div>
+        </div>
+      ))}
+
+      {/* ---- Everything else a robot wants to do ---- */}
+      {rest.map(p => (
+        <div className="agent-card ask-card" key={p.id}>
+          <p className="ask-shop">{describePayload(p.payload)}</p>
+          <p className="ac-role">Sent {when(p.proposed_at)} · waits until {when(p.expires_at)}</p>
+          <div className="btnrow" style={{ margin: '8px 0' }}>{view(p, p.payload?.merchant || 'bill')}</div>
+          <ApproveButtons id={p.id} />
+        </div>
+      ))}
+
       {/* ---- Timed out: nothing was recorded ---- */}
       {expired.length ? (
-        <>
-          <p className="rowlabel" style={{ marginTop: 28 }}>Expired, not recorded ({expired.length})</p>
+        <details className="fold">
+          <summary className="rowlabel">Ran out of time, not recorded ({expired.length})</summary>
           <p className="cap">These timed out and were never recorded. If the bill is real, send it to the bot again.</p>
           <table className="tbl">
             <thead><tr><th>Bill</th><th>Sent</th><th>Expired</th></tr></thead>
@@ -242,11 +313,12 @@ export default async function Approvals() {
               ))}
             </tbody>
           </table>
-        </>
+        </details>
       ) : null}
 
       {/* ---- History: the audit feed (the Activity view) ---- */}
-      <p className="rowlabel" style={{ marginTop: 28 }}>History</p>
+      <details className="fold">
+      <summary className="rowlabel">History</summary>
       {!supabaseConfigured ? null : history.length === 0 ? (
         <div className="empty">No activity yet — approved, rejected, and auto-filed actions show up here.</div>
       ) : (
@@ -273,6 +345,7 @@ export default async function Approvals() {
           </tbody>
         </table>
       )}
+      </details>
     </>
   )
 }

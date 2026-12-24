@@ -44,8 +44,52 @@ async function markCard(row: any, stamp: string) {
 // Strip the HTML tags summarizeResult() uses for Telegram, for a plain in-app toast.
 const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
 
-export async function approveAction(id: number): Promise<{ ok: boolean; message: string }> {
-  const claimed = await claim(id, await approverId(id), 'executing')
+type Result = { ok: boolean; message: string }
+const BUSY: Result = { ok: false, message: 'The stock sheet was busy, nothing was saved. Try again.' }
+const refresh = () => { revalidatePath('/approvals'); revalidatePath('/') }
+
+// A line's real count ("how many packets?"), then the bill carries on by itself.
+export async function answerCountAction(id: number, index: number, qty: number | 'keep'): Promise<Result> {
+  const by = await approverId(id)
+  const { answerCount } = await import('@/lib/stock-pipeline')
+  const r = await answerCount(id, index, qty, by).catch(e => { console.error('[CFO] count answer failed:', e); return BUSY })
+  refresh()
+  return r
+}
+
+// The numbers on a waiting bill, corrected against its photo.
+export async function correctAction(id: number, edit: { date: string; total: number; lines: { qty: number | null; price: number | null; amount: number | null }[] }): Promise<Result> {
+  const by = await approverId(id)
+  const { correctCard } = await import('@/lib/stock-pipeline')
+  const r = await correctCard(id, edit, by).catch(e => { console.error('[CFO] bill correction failed:', e); return BUSY })
+  if (r.ok) refresh()
+  return r
+}
+
+// Take a recorded bill back out: stock sheet, COGS, Management Report and any price it changed.
+export async function undoAction(id: number): Promise<Result> {
+  await approverId(id)
+  const { data: row } = await supabase.from('agent_actions').select('payload').eq('id', id).eq('agent_key', 'stock-receipt').maybeSingle()
+  if (!row) return { ok: false, message: 'Not found.' }
+  const { lockedReason } = await import('@/lib/bill-safety')
+  const locked = row.payload?.date ? await lockedReason(String(row.payload.date).slice(0, 7)) : null
+  if (locked) return { ok: false, message: `${locked}. Not changed.` }
+  const { undoBill } = await import('@/lib/stock-pipeline')
+  const message = await undoBill(id).catch(e => { console.error('[CFO] undo failed:', e); return BUSY.message })
+  refresh()
+  return { ok: message.startsWith('↩️'), message }
+}
+
+export async function approveAction(id: number, keepPrice = false): Promise<Result> {
+  const by = await approverId(id)
+  const { openAsk } = await import('@/lib/stock-pipeline')
+  const ask = await openAsk(id)
+  if (ask) return { ok: false, message: `Answer this first: ${ask}` }
+  if (keepPrice) {
+    const { data: row } = await supabase.from('agent_actions').select('payload').eq('id', id).eq('agent_key', 'stock-receipt').eq('status', 'proposed').maybeSingle()
+    if (row) await supabase.from('agent_actions').update({ payload: { ...row.payload, keepPrice: true } }).eq('id', id).eq('status', 'proposed')
+  }
+  const claimed = await claim(id, by, 'executing')
   if (!claimed) {
     revalidatePath('/approvals')
     return { ok: false, message: 'Already handled — nothing changed.' }

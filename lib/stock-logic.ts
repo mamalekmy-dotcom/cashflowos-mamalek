@@ -75,7 +75,7 @@ export function cleanBill(p: any): Bill {
     const amount = num(l?.amount)
     let price = num(l?.price)
     if (price == null && qty && amount != null) price = Math.round((amount / qty) * 100) / 100
-    const unit = String(l?.unit ?? '').toUpperCase().trim().replace(/^KGS?\.?$/, 'KG').slice(0, 12)
+    const unit = String(l?.unit ?? '').toUpperCase().trim().replace(/^(KGS?|KILOS?|KILOGRAMS?)\.?$/, 'KG').slice(0, 12)
     return { text: String(l?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120), qty, unit, price, amount }
   })
   const date = String(p?.date ?? '').match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? ''
@@ -198,7 +198,7 @@ const prevYm = (ym: string) => {
 // The month's highest receipt price. The first receipt of a month has nothing to
 // compare with yet, so it uses the newest earlier month on record.
 export function priceBase(log: LogRow[], item: string, date: string, unit: string): { price: number; month: string } | null {
-  const seen = log.filter(l => l.item === item && l.price > 0 && (!unit || !l.unit || l.unit === unit) && l.date <= date)
+  const seen = log.filter(l => l.item === item && l.price > 0 && (!unit || !l.unit || unitKey(l.unit) === unitKey(unit)) && l.date <= date)
   if (!seen.length) return null
   const ym = ymOf(date)
   const within = seen.filter(l => ymOf(l.date) === ym)
@@ -206,6 +206,9 @@ export function priceBase(log: LogRow[], item: string, date: string, unit: strin
   const newest = seen.map(l => ymOf(l.date)).sort().pop() as string
   return { price: Math.max(...seen.filter(l => ymOf(l.date) === newest).map(l => l.price)), month: newest }
 }
+
+// KILO, KGS and KG are one unit, however a bill spells it.
+const unitKey = (u: string) => normal(u || '').replace(/^(KGS|KILOS?|KILOGRAMS?)$/, 'KG')
 
 export type Spike = { item: string; price: number; base: number; baseMonth: string; unit: string; percent: number }
 export function spikesIn(lines: (BillLine & { item: string })[], log: LogRow[], date: string): Spike[] {
@@ -227,6 +230,13 @@ export function packOf(ctx: Context, item: string): { n: number; unit: string } 
   const m = a?.target.match(/^(\d+(?:\.\d+)?)\s*([A-Z]*)/i)
   return m && Number(m[1]) > 1 ? { n: Number(m[1]), unit: (m[2] || 'PKT').toUpperCase() } : null
 }
+const isPieces = (u: string) => /^(PCS?|PIECES?|KEPING|BIJI|EA|EACH|UNITS?|NOS?)$/i.test(String(u || '').trim())
+// How many pieces are in one packet, as an owner answered before (Bot Matches kind "each").
+export function eachOf(ctx: Context, item: string): number | null {
+  const n = Number(ctx.aliases.find(x => x.kind === 'each' && normal(x.text) === normal(item))?.target)
+  return n > 1 ? n : null
+}
+
 // A carton line (unit CTN/BOX, or a price nearer a carton's than a packet's) becomes packets:
 // 4 CTN x RM280 -> 80 PKT x RM14.
 export function toPackets<L extends BillLine & { item: string }>(l: L, ctx: Context): L {
@@ -234,6 +244,11 @@ export function toPackets<L extends BillLine & { item: string }>(l: L, ctx: Cont
   if (!pack || !(Number(l.qty) > 0)) return l
   const ref = Number(ctx.items.find(i => i.name === l.item)?.price) || 0
   const price = Number(l.price) || 0
+  // Pieces, once an owner has said how many go in a packet: 5000 PCS -> 100 PKT of 50.
+  const each = eachOf(ctx, l.item)
+  if (each && isPieces(l.unit) && ref > 0 && price > 0 && price < ref * 0.5) {
+    return { ...l, qty: Math.round((Number(l.qty) / each) * 1000) / 1000, price: Math.round(price * each * 10000) / 10000, unit: pack.unit }
+  }
   const carton = /^(CTN|CARTON|CARTONS|KOTAK|BOX|CS|CASE)$/i.test(String(l.unit || '').trim()) ||
     (ref > 0 && price > 0 && Math.abs(price - pack.n * ref) < Math.abs(price - ref))
   if (!carton) return l.unit ? l : { ...l, unit: pack.unit }
@@ -249,7 +264,9 @@ export function toUsualUnit<L extends BillLine & { item: string }>(l: L, log: Lo
   const seen = log.filter(x => x.item === l.item && x.price > 0 && x.unit && x.date <= date)
   if (!seen.length) return { line: l, ask: null }
   const usual = seen[seen.length - 1]
-  if (!l.unit || normal(l.unit) === normal(usual.unit)) return { line: l, ask: null }
+  if (!l.unit || unitKey(l.unit) === unitKey(usual.unit)) return { line: l, ask: null }
+  // Same price under another word for the unit (50 KILO, 50 BAG at the usual kg price): same thing.
+  if (Math.abs(Number(l.price) - usual.price) / usual.price <= 0.1) return { line: { ...l, unit: usual.unit }, ask: null }
   const n = Number(l.price) / usual.price
   const whole = Math.round(n)
   if (whole >= 2 && whole <= 1000 && Math.abs(n - whole) / n < 0.05) {
@@ -267,11 +284,76 @@ export function tooLow(lines: (BillLine & { item: string })[], ctx: Context, dat
   for (const l of lines) {
     if (!l.item || l.item === NOT_STOCK || l.price == null || !(l.price > 0)) continue
     const it = ctx.items.find(i => i.name === l.item)
-    const base = priceBase(ctx.log, l.item, date, l.unit)?.price
-      ?? (it && (!l.unit || normal(l.unit) === normal(it.uom)) ? Number(it.price) || 0 : 0)
+    // One odd bill (a RM 13.90 drink filed as ICE) must not make every normal price look
+    // misread, so the sheet's own price counts too when it is the lower one.
+    const sheet = Number(it?.price) || 0
+    const seen = priceBase(ctx.log, l.item, date, l.unit)?.price
+    const base = seen ? (sheet > 0 ? Math.min(seen, sheet) : seen) : (it && (!l.unit || normal(l.unit) === normal(it.uom)) ? sheet : 0)
     if (base > 0 && l.price < base * 0.5) out.push(`${l.item}: RM ${l.price.toFixed(2)}${l.unit ? ` per ${l.unit}` : ''}, usually RM ${base.toFixed(2)}. A number may be misread`)
   }
   return out
+}
+
+// A line whose quantity can't be trusted: one exact question for the owner instead of
+// "Approve?" (5,000 cups went in as 5,000 packets, RM 61,250, on 23 Dec 2026).
+//  pieces: the bill counts pieces, the sheet counts packets.   unit: any other unit mix-up.
+//  missing: no quantity on the bill.   jump: the price doubled, usually a carton's price.
+export type CountAsk = {
+  index: number; item: string; kind: 'pieces' | 'unit' | 'missing' | 'jump'
+  qty: number | null; billUnit: string; unit: string; amount: number; usual: number | null
+  guesses: { qty: number; note: string }[]
+}
+export const JUMP_ASK_PCT = 100
+const PER_PACK = [10, 12, 20, 24, 25, 30, 40, 50, 60, 100, 120, 150, 200, 250, 500, 1000]
+
+export function countAsks(lines: (BillLine & { item: string })[], ctx: Context, date: string, total: number | null, keep: string[] = []): CountAsk[] {
+  const out: CountAsk[] = []
+  lines.forEach((l, index) => {
+    if (!l.item || l.item === NOT_STOCK || keep.includes(l.item)) return
+    const qty = Number(l.qty) > 0 ? Number(l.qty) : null
+    const price = Number(l.price) || 0
+    const amount = l.amount ?? (qty && price ? Math.round(qty * price * 100) / 100 : lines.length === 1 ? total ?? 0 : 0)
+    if (!(amount > 0)) return
+    const row = ctx.items.find(i => i.name === l.item)
+    const ref = Number(row?.price) || 0
+    const pack = packOf(ctx, l.item)
+    const last = ctx.log.filter(x => x.item === l.item && x.price > 0 && x.unit && x.date <= date).at(-1)
+    // Not the row's own unit: ICE says G there, but it is counted by the bag.
+    const unit = pack?.unit || last?.unit || l.unit || ''
+    const base = { index, item: l.item, qty, billUnit: l.unit, unit, amount }
+    const clean = (usual: number) => {
+      const n = usual > 0 ? amount / usual : 0
+      return n >= 1 && Math.abs(n - Math.round(n)) / n < 0.03 ? [{ qty: Math.round(n), note: `RM ${usual.toFixed(2)} each` }] : []
+    }
+    if (!qty) {
+      const usual = [...new Set([priceBase(ctx.log, l.item, date, '')?.price ?? 0, ref])].filter(x => x > 0)
+      const guesses = usual.flatMap(clean).filter((g, i, all) => all.findIndex(x => x.qty === g.qty) === i)
+      out.push({ ...base, kind: 'missing', usual: usual[0] ?? null, guesses })
+      return
+    }
+    if (pack && isPieces(l.unit) && ref > 0 && price < ref * 0.5) {
+      const guesses = PER_PACK.filter(n => qty % n === 0 && qty / n >= 1)
+        .map(n => ({ n, off: Math.abs(Math.log((price * n) / ref)) })).filter(x => x.off < Math.log(1.6))
+        .sort((a, b) => a.off - b.off).slice(0, 2).map(x => ({ qty: qty / x.n, note: `${x.n} in each` }))
+      out.push({ ...base, kind: 'pieces', usual: ref, guesses })
+      return
+    }
+    if (last && toUsualUnit(l, ctx.log, date).ask) { out.push({ ...base, unit: last.unit, kind: 'unit', usual: last.price, guesses: clean(last.price) }); return }
+    const was = priceBase(ctx.log, l.item, date, l.unit)?.price
+    if (was && price >= was * (1 + JUMP_ASK_PCT / 100)) out.push({ ...base, unit: l.unit || unit, kind: 'jump', usual: was, guesses: [] })
+  })
+  return out
+}
+
+const n0 = (n: number) => n.toLocaleString('en-MY', { maximumFractionDigits: 3 })
+const WORDS: Record<string, string> = { PKT: 'packets', PKTS: 'packets', PCS: 'pieces', PC: 'pieces', BTL: 'bottles', CTN: 'cartons', BOX: 'boxes', BAG: 'bags', TUB: 'tubs' }
+export const unitWord = (u: string) => WORDS[String(u || '').toUpperCase()] ?? u
+export function askText(a: CountAsk): string {
+  const u = unitWord(a.unit)
+  const many = u ? `How many ${u}` : 'How many'
+  if (a.kind === 'missing') return `${a.item}: the bill shows RM ${a.amount.toFixed(2)} but no quantity. ${many} did you get?`
+  if (a.kind === 'jump') return `${a.item}: ${n0(a.qty ?? 0)}${u ? ` ${u}` : ''} at RM ${(a.amount / (a.qty || 1)).toFixed(2)} each, usually RM ${(a.usual ?? 0).toFixed(2)}. This is often a carton price. ${many} did you get?`
+  return `${a.item}: the bill says ${n0(a.qty ?? 0)} ${unitWord(a.billUnit) || 'units'}, the stock sheet counts ${u || 'differently'}. ${many} is that?`
 }
 
 // Per kg or per piece, worked out from the sheet's pack size, for the alert.

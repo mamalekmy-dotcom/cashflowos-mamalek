@@ -34,7 +34,7 @@ async function call<T>(action: string, body: Record<string, unknown> = {}): Prom
 
 // With a date, it also says what that day's Purchase row already holds.
 export const sheetContext = (ym: string, date?: string) => call<Context>('context', { ym, date })
-export const addAlias = (kind: 'item' | 'supplier', text: string, target: string) => call('addAlias', { kind, text, target })
+export const addAlias = (kind: 'item' | 'supplier' | 'each', text: string, target: string) => call('addAlias', { kind, text, target })
 export const ensureMonth = (ym: string) => call<{ created: boolean; stock: string; purchase: string }>('ensureMonth', { ym })
 // Months whose opening is set by hand, so last month's closing must not be copied over it.
 // December 2026: November counted some packaging in cartons, December counts packets (Eric, 25 Dec 2026).

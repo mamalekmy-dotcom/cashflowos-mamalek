@@ -66,7 +66,7 @@ export default function DraftAnswer({ id, ask, choices, newItem }: { id: number;
           </div>
         </div>
       ) : null}
-      <div className="btnrow" style={{ marginTop: 8 }}>
+      <div className="btnrow wrap" style={{ marginTop: 8 }}>
         {(searchable ? quick : [...quick, ...rest]).map(c => (
           <button key={c.value} type="button" className={c.quick ? 'btn ghost' : 'btn'} disabled={pending} onClick={() => send(c.value)}>{c.label}</button>
         ))}

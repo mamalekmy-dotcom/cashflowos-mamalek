@@ -68,6 +68,19 @@ export async function approveAction(id: number): Promise<{ ok: boolean; message:
     : { ok: false, message: `Approved, but the action failed: ${outcome.error}. It's logged in Activity.` }
 }
 
+// The whole bill is not food: file it to one Management Report line, nothing in COGS.
+export async function fileAsExpense(id: number, category: string): Promise<{ ok: boolean; message: string }> {
+  const by = await approverId(id)
+  const { categories } = await import('@/lib/expenses')
+  const line = (await categories()).find(c => c.name === category)
+  if (!line) return { ok: false, message: 'That category has gone. Refresh the page.' }
+  const { setBillCategory } = await import('@/lib/stock-pipeline')
+  const message = plain(await setBillCategory(id, line.name, by))
+  revalidatePath('/approvals')
+  revalidatePath('/')
+  return { ok: message.startsWith('📂'), message }
+}
+
 export async function rejectAction(id: number): Promise<{ ok: boolean; message: string }> {
   const decidedBy = await approverId(id)
   const claimed = await claim(id, decidedBy, 'rejected')

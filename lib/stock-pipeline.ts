@@ -2,7 +2,7 @@ import 'server-only'
 import { randomUUID } from 'crypto'
 import { supabase } from './supabase'
 import { sendMessage, sendWithButtons, editMessageText, getFilePath, downloadFileBytes, type InlineKeyboard } from './telegram'
-import { propose, proposeAndNotify, approveRow, claim, markExecuted, runAutopilot, attachNotify, type ActionRow } from './actions'
+import { propose, proposeAndNotify, approveRow, claim, markExecuted, runAutopilot, executeClaimed, attachNotify, type ActionRow } from './actions'
 import { todayISO, rm } from './records'
 import {
   NOT_STOCK, normal, readBill, billProblems, matchSupplier, matchItem, candidates, guessNames, billKey, ymOf, spikesIn, tooLow, toUsualUnit, toPackets, perUnit,
@@ -15,6 +15,7 @@ import { alertIfAiDown } from './notify'
 import { billToDrive, dropFromDrive } from './invoice-drive'
 import { fixInvoice, normalTop, pastBills, usualItemFor } from './habits'
 import { cleanBillPhoto } from './clean-image'
+import { sortBill, totalFits } from './bill-sort'
 import { sendFiles } from './telegram-media'
 
 // Supplier bill to stock sheet, from Telegram or the app's Scan page. Nothing reaches
@@ -32,6 +33,10 @@ type Draft = {
   // Back: each answer's saved matches and what they replaced, newest last. `reask` lines
   // are asked again even when an earlier bill would match them.
   undo?: { kind: 'item' | 'supplier'; text: string; prev: string }[][]; reask?: string[]
+  // `nonFood`: the whole bill is an expense, so it skips the stock sheet and goes to the
+  // Management Report. False once an owner says it has food on it. `guess`: the likely line.
+  // `tapped`: an owner picked the expense line for this bill.
+  nonFood?: boolean; guess?: string | null; tapped?: boolean
 }
 
 // The earlier bill a new one matches, with where its photo is, so staff and owners can
@@ -216,6 +221,21 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
     }
   }
 
+  // Not food cost? Then no supplier column or stock row questions (Eric, 25 Dec 2026).
+  if (draft.nonFood === undefined) {
+    const sorted = await sortFor(bill.supplier, bill.lines, bill.total, ctx)
+    if (sorted) {
+      draft.nonFood = sorted.nonFood
+      if (sorted.nonFood) { draft.guess = sorted.guess; draft.expense ??= sorted.expense }
+    }
+  } else if (draft.nonFood && !draft.expense && draft.guess === undefined) {
+    // An owner said it isn't food; which line is still open.
+    const sorted = await sortFor(bill.supplier, bill.lines, bill.total, ctx)
+    draft.guess = sorted?.guess ?? null
+    draft.expense = sorted?.expense
+  }
+  if (draft.nonFood) return fileExpenseBill(draft, ctx, today, draftId)
+
   const supplier = matchSupplier(ctx, bill.supplier)
   // A clearly new supplier (a real printed name sharing no word with any column) gets its
   // own Purchase column automatically. A name close to an existing one still asks.
@@ -253,8 +273,9 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
   const others = lines.filter(l => l.item === NOT_STOCK)
   // Others lines from a supplier seen before go to the same report line, no question.
   if (others.length && !draft.expense) {
-    const usual = await habitFor(bill.supplier).catch(() => null)
-    if (usual) draft.expense = usual
+    const sorted = await sortFor(bill.supplier, others, null, ctx)
+    draft.guess = sorted?.guess ?? null
+    draft.expense = sorted?.expense
   }
   if (others.length && !draft.expense) {
     const id = draftId ?? (await saveDraft(draft))
@@ -315,12 +336,144 @@ async function advance(draft: Draft, draftId?: number): Promise<Outcome> {
     chatId: sender.approvalChat,
     text,
     expiresInH: BILL_OPEN_H,
-    extraRows: id => sheetPriceRow(id, sheetPrices),
+    extraRows: id => [...sheetPriceRow(id, sheetPrices), [{ text: '🧾 Whole bill is not food', callback_data: `exc:${id}` }]],
   })
   if (row && sender.approvalChat !== sender.chatId) {
     await sendMessage(sender.chatId, `📨 Got it: ${esc(supplier)} ${rm(bill.total ?? 0)}. Sent to the owner to approve.`)
   }
   return row ? out('waiting', `Read OK: ${supplier} ${rm(bill.total ?? 0)}. Waiting for the owner to approve.`) : out('error', 'Could not send this to the owner. Please try again.')
+}
+
+// The sorter's answer with the owner's habit for this shop: `expense` when it can be filed
+// without asking (the sorter is sure, or an owner has filed this shop before).
+async function sortFor(supplier: string, lines: Bill['lines'], total: number | null, ctx: Context) {
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
+  const habit = await habitFor(supplier).catch(() => null)
+  const sorted = apiKey
+    ? await sortBill({ supplier, lines, total, ctx, categories: (await categories()).map(c => c.name), habit, apiKey }).catch(async e => {
+      console.error('[CFO] bill sort failed:', e)
+      await alertIfAiDown(e)
+      return null
+    })
+    : null
+  if (!sorted) return habit ? { nonFood: undefined, guess: habit, expense: habit } : null
+  return { nonFood: sorted.nonFood, guess: sorted.category ?? habit, expense: (sorted.sure ? sorted.category : null) ?? habit ?? undefined }
+}
+
+// A bill with nothing on it for the stock sheet: one question at most (which expense
+// line), then straight to the Management Report. An Approve card only when its date or
+// total may have been misread and no owner has looked at it.
+async function fileExpenseBill(draft: Draft, ctx: Context, today: string, draftId?: number): Promise<Outcome> {
+  const { bill, sender } = draft
+  if (!draft.expense) {
+    const id = draftId ?? (await saveDraft(draft))
+    if (id && draftId) await supabase.from('agent_actions').update({ payload: draft }).eq('id', id).eq('status', 'proposed')
+    if (id) await askExpense(id, draft, bill.lines)
+    return out('waiting', 'Read OK. Waiting for the owner to pick the expense category.')
+  }
+  if (draftId) await closeDraft(draftId)
+  const name = bill.supplier
+  const key = draft.dupOk ? `${billKey(name, bill)}-2nd-${randomUUID().slice(0, 6)}` : billKey(name, bill)
+  if (!draft.dupOk && (ctx.log.some(l => l.key === key) || (await isPending(key)))) {
+    await dropFromDrive(draft.driveId)
+    await sendMessage(sender.chatId, `📁 Already done: ${esc(name)} ${esc(bill.invoice)}. I didn't add it twice.`)
+    return out('duplicate', `Duplicate: ${name} ${rm(bill.total ?? 0)} on this date is already recorded. Nothing was added twice.`)
+  }
+
+  const problems: string[] = []
+  if (!bill.date) problems.push('date unreadable')
+  else if (bill.date > today) problems.push(`date ${shown(bill.date)} is in the future`)
+  if (!draft.tapped && !draft.amountOk) {
+    if (!totalFits(bill)) problems.push(`lines add to ${rm(bill.lines.reduce((s, l) => s + (l.amount ?? 0), 0))}, bill says ${rm(bill.total ?? 0)}`)
+    if (bill.handwritten) problems.push('handwritten bill: check the total against the photo')
+  }
+  const text = [
+    `🧾 <b>${esc(name)}</b> · ${bill.date ? shown(bill.date) : 'no date'} · ${esc(bill.invoice || 'no invoice no.')}`,
+    `Total <b>${rm(bill.total ?? 0)}</b> → <b>${esc(draft.expense)}</b>${draft.scanDocId ? ` · scanned by ${esc(sender.name)}` : ''}`,
+    esc(bill.lines.slice(0, 5).map(l => l.text).join(', ')) + (bill.lines.length > 5 ? '…' : ''),
+    ...(problems.length ? ['', ...problems.map(p => `⚠️ ${esc(p)}`)] : []),
+    '', 'Approve to file it on the Management Report? It is not food cost.',
+  ].join('\n')
+  const payload = {
+    key, text, date: bill.date, supplier: name, printed: name, invoice: bill.invoice, total: bill.total,
+    lines: bill.lines.map(l => ({ ...l, item: NOT_STOCK })), spikes: [], expenseOnly: true, expense: draft.expense,
+    fileId: draft.fileId, storagePath: draft.storagePath, scanDocId: draft.scanDocId, mime: draft.mime, sentBy: sender.name,
+    driveId: draft.driveId, driveLink: draft.driveLink,
+  }
+  if (!problems.length) {
+    const done = await runAutopilot('stock-receipt', { ...payload, auto: true, idempotencyKey: `stock:${key}:auto` })
+    if (done?.result?.kind === 'stock_receipt') {
+      await sendWithButtons(sender.approvalChat, filedText(payload), filedRows(done.row.id))
+      if (sender.approvalChat !== sender.chatId) await sendMessage(sender.chatId, `✅ Recorded: ${esc(name)} ${rm(bill.total ?? 0)}.`)
+      return out('recorded', `Recorded: ${name} ${rm(bill.total ?? 0)}, ${draft.expense}. Not food cost.`)
+    }
+    // Sent again after an Undo, or the filing failed: the owner decides.
+  }
+  const row = await proposeAndNotify({
+    agentKey: 'stock-receipt', idempotencyKey: `stock:${key}:${randomUUID()}`, payload, chatId: sender.approvalChat, text,
+    expiresInH: BILL_OPEN_H, extraRows: id => [[{ text: '✏️ Change category', callback_data: `exc:${id}` }]],
+  })
+  if (row && sender.approvalChat !== sender.chatId) await sendMessage(sender.chatId, `📨 Got it: ${esc(name)} ${rm(bill.total ?? 0)}. Sent to the owner to approve.`)
+  return row ? out('waiting', `Read OK: ${name} ${rm(bill.total ?? 0)}. Waiting for the owner to approve.`) : out('error', 'Could not send this to the owner. Please try again.')
+}
+
+const filedText = (p: any) =>
+  `📂 <b>${esc(p.printed || p.supplier)}</b> ${rm(Number(p.total) || 0)} → <b>${esc(p.expense || 'Others')}</b>\n` +
+  `Filed on the Management Report${p.date ? `, ${shown(p.date)}` : ''}. Not food cost, so it's not in COGS.`
+const filedRows = (id: number): InlineKeyboard => [[
+  { text: '✏️ Change category', callback_data: `exc:${id}` }, { text: '↩️ Undo', callback_data: `sun:${id}` },
+]]
+
+async function loadReceipt(id: number) {
+  const { data } = await supabase.from('agent_actions').select('id, status, payload, result, expires_at, notify_chat_id, notify_message_id')
+    .eq('id', id).eq('agent_key', 'stock-receipt').maybeSingle()
+  if (!data || data.result?.removed) return null
+  if (data.status === 'proposed' && new Date(data.expires_at).getTime() > Date.now()) return data
+  return data.status === 'executed' && data.payload?.expenseOnly ? data : null
+}
+
+// "Not food" on an Approve card, or "Change category": the expense lines to pick from.
+export async function askBillCategory(id: number, chatId: number): Promise<string> {
+  const row = await loadReceipt(id)
+  if (!row) return 'Already handled.'
+  const cats = await categories()
+  const rows: InlineKeyboard = []
+  for (let i = 0; i < cats.length; i += 2) rows.push(cats.slice(i, i + 2).map(c => ({ text: c.name.slice(0, 32), callback_data: `exs:${id}:${c.id}` })))
+  await sendWithButtons(chatId, `${esc(row.payload.printed || row.payload.supplier)} <b>${rm(Number(row.payload.total) || 0)}</b>: the whole bill goes to which Management Report line?`, rows)
+  return 'Pick the category.'
+}
+
+// The whole bill as one expense. On a waiting Approve card this is the owner's decision
+// and files it; on a bill already filed as an expense it moves it to the new line.
+export async function setBillCategory(id: number, category: string, approverId: number | null): Promise<string> {
+  const row = await loadReceipt(id)
+  if (!row) return 'Already handled.'
+  const p = row.payload
+  const name = p.printed || p.supplier
+  if (row.status === 'executed') {
+    const { data: moved, error } = await supabase.from('records').select('id, meta').eq('meta->>key', p.key).eq('meta->>source', 'stock-others').neq('status', 'reversed')
+    if (error || !moved?.length) return 'Could not find that bill on the Management Report. Nothing changed.'
+    for (const r of moved) {
+      const { error: e } = await supabase.from('records').update({ title: `${name} — ${category}`, meta: { ...r.meta, expense: category } }).eq('id', r.id)
+      if (e) return 'Could not change it. Please try again.'
+    }
+    await supabase.from('agent_actions').update({ payload: { ...p, expense: category } }).eq('id', id)
+    await rememberHabit(name, category).catch(() => {})
+    return `✏️ ${esc(name)} ${rm(Number(p.total) || 0)} moved to ${esc(category)}.`
+  }
+  const next = {
+    ...p, expense: category, expenseOnly: true, spikes: [], sheetPrices: {},
+    key: p.expenseOnly ? p.key : billKey(name, { invoice: p.invoice, date: p.date, total: p.total } as Bill),
+    lines: (p.lines ?? []).map((l: any) => ({ ...l, item: NOT_STOCK })),
+  }
+  const { data: saved } = await supabase.from('agent_actions').update({ payload: next }).eq('id', id).eq('status', 'proposed').select('id')
+  const claimed = saved?.length ? await claim(id, approverId, 'executing') : null
+  if (!claimed) return 'Already handled.'
+  const outcome = await executeClaimed(claimed)
+  if (row.notify_chat_id && row.notify_message_id) await editMessageText(row.notify_chat_id, row.notify_message_id, outcome.ok ? filedText(next) : `⚠️ Not filed: ${esc(outcome.error ?? '')}`, outcome.ok ? filedRows(id) : undefined)
+  if (!outcome.ok) return `⚠️ It could not be filed: ${esc(outcome.error ?? '')}. Send the bill again.`
+  await rememberHabit(name, category).catch(() => {})
+  return `📂 ${esc(name)} ${rm(Number(p.total) || 0)} filed to ${esc(category)}. Nothing in COGS.`
 }
 
 // Where an invoice number has already been seen: recorded in the sheet, on an Approve
@@ -603,12 +756,12 @@ async function askSupplier(id: number, draft: Draft, ctx: Context): Promise<void
   await askMsg(id, 
     sender.approvalChat,
     `${aboutBill(draft)}\n\n🏷 New supplier: <b>${esc(bill.supplier || 'name not readable')}</b>. Which Purchase column is this?\n` +
-      `Utilities, rent or other non-food bill: pick the supplier here, then tap "Whole bill not food" to choose the expense line.`,
+      `Not food or packaging? Tap "Not food" and it goes to the Management Report.`,
     rows([
       ...guess.map(name => ({ text: name.slice(0, 40), callback_data: `sms:${id}:k${column(name)}` })),
       ...(bill.supplier && !bill.supplier.startsWith('No name') ? [{ text: `➕ New supplier: ${bill.supplier}`.slice(0, 40), callback_data: `sms:${id}:n` }] : []),
       { text: 'OTHERS column', callback_data: `sms:${id}:o` },
-      { text: 'Not a stock purchase', callback_data: `sms:${id}:x` },
+      { text: '🧾 Not food: Management Report', callback_data: `sms:${id}:x` },
       ...(draft.undo?.length ? [{ text: '↩️ Back', callback_data: `smb:${id}` }] : []),
       { text: '🛑 Cancel this bill', callback_data: `sms:${id}:c` },
     ]),
@@ -671,14 +824,19 @@ async function askItem(id: number, draft: Draft, ctx: Context, index: number): P
 async function askExpense(id: number, draft: Draft, others: { text: string; amount?: number | null }[]): Promise<void> {
   const sum = others.reduce((s, l) => s + (Number(l.amount) || 0), 0)
   const list = others.slice(0, 5).map(l => esc(l.text)).join(', ')
+  const cats = await categories()
   await askMsg(id, 
     draft.sender.approvalChat,
     `${aboutBill(draft)}
 
-${list}${others.length > 5 ? '…' : ''} = <b>${rm(sum)}</b> is not food cost.
+${list}${others.length > 5 ? '…' : ''} = <b>${rm(draft.nonFood ? draft.bill.total ?? sum : sum)}</b> is not food cost.
 ` +
-      `Which expense is it? It goes to the Management Report, and stays in the sheet's OTHERS column.`,
-    [...categoryKeyboard('sxc', id, await categories()), [{ text: '↩️ Back: a line is wrong', callback_data: `smb:${id}` }]],
+      `Which expense is it? It goes to the Management Report${draft.nonFood ? ', no other step' : ", and stays in the sheet's OTHERS column"}.`,
+    [
+      ...cats.filter(c => c.name === draft.guess).map(c => [{ text: `⭐ ${c.name}`.slice(0, 40), callback_data: `sxc:${id}:${c.id}` }]),
+      ...categoryKeyboard('sxc', id, cats),
+      [{ text: draft.nonFood ? '↩️ Back: it has food on it' : '↩️ Back: a line is wrong', callback_data: `smb:${id}` }],
+    ],
     replyTo(draft),
   )
 }
@@ -699,6 +857,13 @@ async function learn(id: number, draft: Draft, ctx: Context, pairs: { kind: 'ite
 // match came from an earlier bill), the not-food lines are asked again instead. A blank
 // match counts as none.
 async function goBack(id: number, draft: Draft, ctx: Context): Promise<{ toast: string }> {
+  // Sorted as not food by mistake: the usual supplier and stock row questions instead.
+  if (draft.nonFood) {
+    const next: Draft = { ...draft, nonFood: false, guess: undefined, expense: undefined, tapped: undefined }
+    await supabase.from('agent_actions').update({ payload: next }).eq('id', id).eq('status', 'proposed')
+    await advance(next, id)
+    return { toast: 'OK, checking its lines against the stock sheet.' }
+  }
   const step = draft.undo?.at(-1)
   let lines: string[]
   if (step) {
@@ -721,7 +886,7 @@ async function goBack(id: number, draft: Draft, ctx: Context): Promise<{ toast: 
 export async function answerStockCategory(id: number, name: string): Promise<{ toast: string }> {
   const row = await loadDraft(id)
   if (!row || row.agent_key !== 'stock-draft') return { toast: 'Already handled.' }
-  const draft = { ...(row.payload as Draft), expense: name }
+  const draft = { ...(row.payload as Draft), expense: name, tapped: true }
   await rememberHabit(draft.bill.supplier, name).catch(() => {})
   await supabase.from('agent_actions').update({ payload: draft }).eq('id', id).eq('status', 'proposed')
   await advance(draft, id)
@@ -779,9 +944,16 @@ async function loadDraft(id: number): Promise<ActionRow | null> {
   return (data as ActionRow) ?? null
 }
 
-// A tap on one of the question buttons. Returns the toast, and a draft to send down the
-// normal Vault path when the owner says a bill isn't a stock purchase.
-export async function answerStockQuestion(data: string): Promise<{ toast: string; notStock?: any }> {
+// A tap on one of the question buttons. Returns the toast.
+// An owner says the whole bill isn't food: straight to its expense line.
+async function notFood(id: number, draft: Draft): Promise<{ toast: string }> {
+  const next: Draft = { ...draft, nonFood: true, guess: undefined, expense: undefined }
+  await supabase.from('agent_actions').update({ payload: next }).eq('id', id).eq('status', 'proposed')
+  const res = await advance(next, id)
+  return { toast: res.state === 'recorded' ? res.text : 'Not food. Pick the expense category.' }
+}
+
+export async function answerStockQuestion(data: string): Promise<{ toast: string }> {
   const [verb, idStr, a, b] = data.split(':')
   const id = Number(idStr)
   if (verb === 'smk') return { toast: (await confirmAmounts(id, null, 'owner')).text }
@@ -807,9 +979,7 @@ export async function answerStockQuestion(data: string): Promise<{ toast: string
 
   if (verb === 'sms') {
     if (a === 'x') {
-      await closeDraft(id)
-      // A scanned bill is already in Doc Center, so there's nothing more to file.
-      return draft.msg ? { toast: 'Not stock.', notStock: draft.msg } : { toast: 'Not stock. It stays in Doc Center.' }
+      return notFood(id, draft)
     }
     if (a === 'c') {
       await closeDraft(id)
@@ -839,11 +1009,7 @@ export async function answerStockQuestion(data: string): Promise<{ toast: string
       return { toast: 'Cancelled.' }
     }
     if (b === 'a') {
-      // Every line not matched yet is not stock, so the bill only goes to the Purchase tab.
-      // A line already answered on this bill keeps its answer.
-      const open = draft.bill.lines.filter(l => !matchItem(ctx, l.text)).map(l => ({ kind: 'item' as const, text: l.text, target: NOT_STOCK }))
-      await advance(await learn(id, draft, ctx, open), id)
-      return { toast: 'Whole bill marked Others.' }
+      return notFood(id, draft)
     }
     const target = b === 'x' ? NOT_STOCK : ctx.items.find(i => `r${i.row}` === b)?.name
     if (!target) return { toast: 'That choice has gone. Send the bill again.' }
@@ -905,6 +1071,7 @@ export async function recordReceipt(p: any) {
   // Last guard: a card approved after its month was locked must not write.
   const locked = p.date ? await lockedReason(ymOf(p.date)) : null
   if (locked) throw new Error(`${locked}: not recorded. Give the paper bill to Eric.`)
+  if (p.expenseOnly) return recordExpenseBill(p)
   // Saved to Drive on upload: the sheet just links to it. Older bills still send the photo.
   const base64 = p.driveLink ? null : p.storagePath ? await scanBase64(p.storagePath) : p.fileId ? await fileBase64(p.fileId) : null
   const res = await writeReceipt({
@@ -968,6 +1135,26 @@ export async function recordReceipt(p: any) {
   return { kind: 'stock_receipt', supplier: p.supplier, total: p.total, wrote: res.wrote, link: res.link, photoSaved: Boolean(res.link) }
 }
 
+// A bill that is all expense: one line on the Management Report. The stock sheet, COGS and
+// the purchase totals never see it.
+async function recordExpenseBill(p: any) {
+  const { data: there, error: readError } = await supabase.from('records').select('id').eq('meta->>key', p.key).neq('status', 'reversed').limit(1)
+  if (readError) throw new Error(readError.message)
+  if (there?.length) return { kind: 'stock_duplicate', supplier: p.supplier, invoice: p.invoice }
+  const { error } = await supabase.from('records').insert({
+    title: `${p.printed || p.supplier} — ${p.expense || 'Others'}`,
+    status: 'filed', amount: Math.round((Number(p.total) || 0) * 100) / 100, category: 'cash_out', due_date: p.date || null,
+    notes: `Expense bill ${p.invoice || ''}`.trim(),
+    meta: { merchant: p.printed || p.supplier, expense: p.expense || undefined, source: 'stock-others', key: p.key },
+  })
+  if (error) throw new Error(error.message)
+  if (p.scanDocId) {
+    await supabase.from('documents').update({ status: 'filed' }).eq('id', p.scanDocId).eq('status', 'new')
+    await supabase.from('documents').update({ merchant: p.supplier }).eq('id', p.scanDocId).is('merchant', null)
+  }
+  return { kind: 'stock_receipt', supplier: p.supplier, total: p.total, wrote: 0, expense: p.expense || 'Others', link: p.driveLink ?? '', photoSaved: Boolean(p.driveLink) }
+}
+
 export async function changePrice(p: any) {
   const res = await setPrice(p.ym, p.item, p.price)
   return { kind: 'stock_price', item: p.item, from: res.old, to: p.price, tab: res.tab }
@@ -976,7 +1163,7 @@ export async function changePrice(p: any) {
 // ---------------------------------------------------------------- auto-recorded bills
 export const AUTO_PRICE_JUMP_PCT = 5
 
-export type AutoBill = { id: number; supplier: string; total: number; invoice: string; date: string; items: number; sentBy: string }
+export type AutoBill = { id: number; supplier: string; total: number; invoice: string; date: string; items: number; sentBy: string; expense: string }
 
 // Bills recorded without an Approve since `sinceIso`, still standing (not undone).
 export async function autoRecorded(sinceIso: string): Promise<AutoBill[]> {
@@ -985,6 +1172,7 @@ export async function autoRecorded(sinceIso: string): Promise<AutoBill[]> {
   return (data ?? []).filter(r => r.result?.kind === 'stock_receipt' && !r.result?.removed).map(r => ({
     id: r.id, supplier: String(r.payload.printed || r.payload.supplier || ''), total: Number(r.payload.total) || 0,
     invoice: String(r.payload.invoice || ''), date: String(r.payload.date || ''), items: (r.payload.lines ?? []).length, sentBy: String(r.payload.sentBy || ''),
+    expense: r.payload.expenseOnly ? String(r.payload.expense || 'Others') : '',
   }))
 }
 
@@ -994,7 +1182,7 @@ export async function undoBill(id: number): Promise<string> {
   if (!row || row.status !== 'executed') return 'Not found.'
   if (row.result?.removed) return 'Already undone.'
   const p = row.payload ?? {}
-  const res = await removeReceipt(p.key)
+  const res = p.expenseOnly ? { removed: true } : await removeReceipt(p.key)
   await dropAppCopies(p)
   await dropFromDrive(p.driveId)
   await supabase.from('agent_actions').update({ result: { ...row.result, removed: true, removedAt: new Date().toISOString() } }).eq('id', id)
@@ -1003,13 +1191,16 @@ export async function undoBill(id: number): Promise<string> {
 
 // The app's own copies of a recorded bill: its purchase, stock lines and Others expense.
 async function dropAppCopies(p: any): Promise<void> {
+  if (!p.expenseOnly) await dropStockCopies(p)
+  await supabase.from('records').update({ status: 'reversed' }).eq('meta->>key', p.key).eq('meta->>source', 'stock-others').neq('status', 'reversed')
+}
+async function dropStockCopies(p: any): Promise<void> {
   const { data: buy } = await supabase.from('purchases').select('id').eq('purchase_date', p.date).eq('supplier', p.supplier).eq('amount', Number(p.total) || 0).limit(1)
   if (buy?.[0]) await supabase.from('purchases').delete().eq('id', buy[0].id)
   for (const l of (p.lines ?? []).filter((x: any) => x.item && x.item !== NOT_STOCK)) {
     const { data: sd } = await supabase.from('stock_daily').select('id').eq('stock_date', p.date).eq('item', l.item).eq('qty', Number(l.qty) || 0).limit(1)
     if (sd?.[0]) await supabase.from('stock_daily').delete().eq('id', sd[0].id)
   }
-  await supabase.from('records').update({ status: 'reversed' }).eq('meta->>key', p.key).eq('meta->>source', 'stock-others').neq('status', 'reversed')
 }
 
 // ---------------------------------------------------------------- checking and fixing amounts
@@ -1123,7 +1314,7 @@ export async function fixBill(f: any) {
   const p = row.payload ?? {}
   const locked = p.date ? await lockedReason(ymOf(p.date)) : null
   if (locked) throw new Error(`${locked}: not changed. Give the paper bill to Eric.`)
-  await removeReceipt(p.key)
+  if (!p.expenseOnly) await removeReceipt(p.key)
   await dropAppCopies(p)
   const next = { ...p, lines: f.lines, total: f.to, spikes: [] }
   const res = await recordReceipt(next)

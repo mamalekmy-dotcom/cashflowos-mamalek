@@ -36,7 +36,7 @@ export default async function DailyReport({ searchParams }: { searchParams: Prom
   ])
   const month = (sales ?? []) as unknown as (Sales & { updated_by: number | null })[]
   const buys = (bought ?? []) as Bought[]
-  const bills: Bill[] = (approved ?? []).map(a => ({
+  const bills: Bill[] = (approved ?? []).filter(a => !a.payload.expenseOnly && !a.result?.removed).map(a => ({
     id: a.id, date: a.payload.date, supplier: a.payload.supplier, invoice: a.payload.invoice ?? '',
     amount: Number(a.payload.total) || 0, link: a.result?.link ?? '', by: a.payload.sentBy ?? '',
   }))

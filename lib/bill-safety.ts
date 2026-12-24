@@ -70,6 +70,7 @@ export async function matchCheckText(ym: string): Promise<string> {
   const app = new Map<string, { total: number; who: string; date: string }>()
   for (const a of (data ?? []) as any[]) {
     if (a.result?.kind !== 'stock_receipt' || a.result?.removed) continue
+    if (a.payload?.expenseOnly) continue // not in the sheet on purpose: Management Report only
     app.set(String(a.payload.key), { total: Number(a.payload.total) || 0, who: a.payload.printed || a.payload.supplier, date: a.payload.date })
   }
   const log = new Map(sheet.bills.map(b => [b.key, b]))

@@ -56,10 +56,22 @@ export async function draftQuestions(drafts: { id: number; payload: any }[]): Pr
     // Back undoes this bill's last answer (see goBack in stock-pipeline).
     const back: Choice[] = d.payload.undo?.length ? [{ value: `smb:${id}`, label: '↩️ Back', quick: true }] : []
     const supplier = bill.supplier ? matchSupplier(ctx, bill.supplier) : null
+    if (d.payload.nonFood) {
+      const guess = d.payload.guess
+      out.set(id, {
+        id, kind: 'expense', ask: `Not food: ${(bill.lines ?? []).map((l: any) => l.text).join(', ')}. Which expense category? It then goes straight to the Management Report.`,
+        choices: [
+          ...cats.map((c, i) => ({ value: `sxc:${id}:${c.name}`, label: c.name, top: c.name === guess || i < 8 })),
+          { value: `smb:${id}`, label: '↩️ Back: it has food on it', quick: true },
+        ],
+      })
+      continue
+    }
     if (!supplier) {
       out.set(id, {
-        id, kind: 'supplier', ask: `Which Purchase column is "${bill.supplier || 'name not readable'}"? Utilities, rent or other non-food bill: pick the supplier here, then tap "Whole bill is not food" to choose the expense line.`,
+        id, kind: 'supplier', ask: `Which Purchase column is "${bill.supplier || 'name not readable'}"? If it is not food or packaging, tap "Whole bill is not food".`,
         choices: [
+          { value: `sms:${id}:x`, label: 'Whole bill is not food', quick: true },
           ...ctx.suppliers.filter(s => s.name !== 'OTHERS').map(s => ({ value: `sms:${id}:k${s.col}`, label: s.name, top: candidates(bill.supplier || '', ctx.suppliers.map(x => x.name), 5).includes(s.name) })),
           ...(bill.supplier && !String(bill.supplier).startsWith('No name') ? [{ value: `sms:${id}:n`, label: `➕ New supplier: ${bill.supplier}`, top: true }] : []),
           { value: `sms:${id}:o`, label: 'OTHERS column' },

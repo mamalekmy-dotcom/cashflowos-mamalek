@@ -5,6 +5,8 @@ import Empty from '@/app/_components/Empty'
 import ApproveButtons from '@/app/_components/ApproveButtons'
 import { draftQuestions } from '@/lib/draft-question'
 import DraftAnswer from './DraftAnswer'
+import NotFood from './NotFood'
+import { categories } from '@/lib/expenses'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60 // an answer can ask the stock sheet and the AI for the next question
@@ -120,6 +122,7 @@ export default async function Approvals() {
     console.error('[CFO] could not work out bill questions:', e)
     return new Map()
   })
+  const lines = yes.some(p => p.agent_key === 'stock-receipt') ? (await categories()).map(c => c.name) : []
   // A possible duplicate shows both photos, NEW and EARLIER, side by side.
   const sign = async (path?: string) => (path ? (await supabase.storage.from('vault').createSignedUrl(path, 3600)).data?.signedUrl : undefined)
   const dupPics = new Map<number, { mine?: string; theirs?: string; link?: string }>()
@@ -150,6 +153,7 @@ export default async function Approvals() {
             </p>
             <div style={{ marginTop: 12 }}>
               <ApproveButtons id={p.id} />
+              {p.agent_key === 'stock-receipt' ? <NotFood id={p.id} categories={lines} usual={p.payload?.expense} /> : null}
             </div>
           </div>
         ))

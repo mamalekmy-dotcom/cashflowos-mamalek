@@ -21,7 +21,7 @@ import { SCHEDULED } from '@/agents/registry'
 import { jarvisIdentity, jarvisName } from '@/jarvis/config'
 import { logRun } from '@/lib/runs'
 import { stockConfigured, syncOpening } from '@/lib/stock-sheet'
-import { runStockPipeline, answerStockQuestion, answerStockCategory, answerTypedRow, typeRowPrompt, typedRowFor, useSheetPrices } from '@/lib/stock-pipeline'
+import { runStockPipeline, answerStockQuestion, answerStockCategory, answerTypedRow, typeRowPrompt, typedRowFor, useSheetPrices, askBillCategory, setBillCategory } from '@/lib/stock-pipeline'
 import { duplicateNote, rememberFile, seenBefore } from '@/lib/seen-files'
 import { billToDrive } from '@/lib/invoice-drive'
 import { decideDeviceAs } from '@/lib/devices'
@@ -215,8 +215,7 @@ async function handleCallback(cb: any): Promise<Response> {
     if (chatId && messageId) await editMessageReplyMarkup(chatId, messageId)
     after(async () => {
       try {
-        const res = await answerStockQuestion(data)
-        if (res.notStock) await runVaultPipeline(res.notStock)
+        await answerStockQuestion(data)
       } catch (e) {
         console.error('[CFO] stock question failed:', e)
         // Put the buttons back, so the same question can simply be tapped again.
@@ -293,6 +292,31 @@ async function handleCallback(cb: any): Promise<Response> {
         if (chatId) await sendMessage(chatId, note)
       } catch (e) {
         console.error('[CFO] expense category failed:', e)
+        if (chatId) await sendMessage(chatId, '⚠️ Could not save that. Please tap again.')
+      }
+    })
+    return Response.json({ ok: true })
+  }
+
+  // A bill that is all expense: pick or change its Management Report line.
+  const whole = data.match(/^ex([cs]):(\d+)(?::(\d+))?$/)
+  if (whole) {
+    await answerCallbackQuery(cbId, 'One moment…')
+    const id = Number(whole[2])
+    after(async () => {
+      try {
+        if (whole[1] === 'c') {
+          const note = chatId ? await askBillCategory(id, chatId) : ''
+          if (chatId && note === 'Already handled.') await sendMessage(chatId, note)
+          return
+        }
+        const name = (await categories()).find(c => c.id === Number(whole[3]))?.name
+        if (!name) { if (chatId) await sendMessage(chatId, 'That category has gone.'); return }
+        if (chatId && messageId) await editMessageReplyMarkup(chatId, messageId)
+        const note = await setBillCategory(id, name, Number(fromId) || null)
+        if (chatId) await sendMessage(chatId, note)
+      } catch (e) {
+        console.error('[CFO] bill category failed:', e)
         if (chatId) await sendMessage(chatId, '⚠️ Could not save that. Please tap again.')
       }
     })

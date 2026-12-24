@@ -150,7 +150,9 @@ export async function guessNames(text: string, names: string[], apiKey: string, 
 // Eric's rule (16 Dec 2026): anything with ice is ICE, whatever kind (crushed, small,
 // baby, tube, "ais batu"). Ice cream is not ice. Gas the same for 14kg tong gas, but not
 // gas stoves, hoses or regulators.
-export const isIce = (t: string) => /\b(ICE|ICES|AIS)\b/i.test(t) && !/\b(ICE ?CREAM|AIS ?KRIM|ICED|AISKRIM)\b/i.test(t)
+// "Teh-O (ICE)" or "Milk Tea, Normal Ice" is a drink from a cafe, not ice (25 Dec 2026).
+const DRINK = /\b(TEH|TEA|KOPI|COFFEE|LATTE|AMERICANO|MOCHA|MILO|MILK|JUICE|LEMON|LIME|SODA|COLA|COKE|SUGAR|(LESS|NORMAL|NO|WITH|EXTRA) ICE)\b/i
+export const isIce = (t: string) => /\b(ICE|ICES|AIS)\b/i.test(t) && !/\b(ICE ?CREAM|AIS ?KRIM|ICED|AISKRIM)\b/i.test(t) && !DRINK.test(t)
 export const isGas = (t: string) => /\bGAS\b/i.test(t) && /\b(\d+ ?KG|KG|TONG|TANK|CYLINDER|LPG)\b/i.test(t) && !/(REGULATOR|RGLT|HOSE|STOVE|DAPUR|BURNER|VALVE)/i.test(t)
 const sheetName = (names: string[], want: string) => names.find(n => normal(n) === normal(want)) ?? null
 
@@ -167,12 +169,17 @@ export function matchSupplier(ctx: Context, name: string): string | null {
   return null
 }
 
-export function matchItem(ctx: Context, text: string): string | null {
+// Known for certain: matched by an owner before, or the sheet's own name.
+export function knownItem(ctx: Context, text: string): string | null {
   const target = aliasFor(ctx, 'item', text)
   if (target) return target
   const wanted = normal(text)
-  const exact = ctx.items.find(i => normal(i.name) === wanted)?.name
-  if (exact) return exact
+  return ctx.items.find(i => normal(i.name) === wanted)?.name ?? null
+}
+
+export function matchItem(ctx: Context, text: string): string | null {
+  const known = knownItem(ctx, text)
+  if (known) return known
   const names = ctx.items.map(i => i.name)
   if (isIce(text)) return sheetName(names, 'ICE')
   if (isGas(text)) return sheetName(names, 'GAS TONG')

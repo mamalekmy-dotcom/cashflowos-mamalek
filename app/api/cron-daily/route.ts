@@ -140,10 +140,10 @@ export async function GET(req: Request) {
   const autoBills = await autoRecorded(new Date(Date.now() - 24 * 3_600_000).toISOString()).catch(() => [])
   if (autoBills.length && process.env.OWNER_CHAT_ID?.trim()) {
     const total = autoBills.reduce((t, b) => t + b.total, 0)
-    const list = autoBills.map(b => `• ${b.supplier} ${rm(b.total)}${b.invoice ? ` · ${b.invoice}` : ''} · ${b.items} item${b.items > 1 ? 's' : ''}${b.sentBy ? ` · by ${b.sentBy}` : ''}`).join('\n')
+    const list = autoBills.map(b => `• ${b.supplier} ${rm(b.total)}${b.invoice ? ` · ${b.invoice}` : ''} · ${b.expense ? `${b.expense} (not COGS)` : `${b.items} item${b.items > 1 ? 's' : ''}`}${b.sentBy ? ` · by ${b.sentBy}` : ''}`).join('\n')
     await sendWithButtons(
       process.env.OWNER_CHAT_ID.trim(),
-      `🤖 <b>Recorded without approval (${autoBills.length})</b> · ${rm(total)}\nAll checks passed: supplier known, items matched, adds up, no price up more than 5%.\n${list.replace(/&/g, '&amp;').replace(/</g, '&lt;')}\n\nTap Undo only if one is wrong.`,
+      `🤖 <b>Recorded without approval (${autoBills.length})</b> · ${rm(total)}\nFood bills: supplier known, items matched, adds up, no price up more than 5%. Not food: filed on the Management Report.\n${list.replace(/&/g, '&amp;').replace(/</g, '&lt;')}\n\nTap Undo only if one is wrong.`,
       autoBills.slice(0, 30).map(b => [{ text: `↩️ Undo ${b.supplier.slice(0, 22)} ${rm(b.total)}`, callback_data: `sun:${b.id}` }]),
     ).catch(e => console.error('[CFO] auto bills list failed:', e))
   }

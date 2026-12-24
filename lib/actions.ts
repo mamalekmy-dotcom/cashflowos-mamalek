@@ -162,6 +162,9 @@ export function summarizeResult(result: any): string {
   if (result.kind === 'record_updated') {
     return `✅ Updated ${result.title} → ${result.status}${result.record_id ? ` (#${result.record_id})` : ''}`
   }
+  if (result.kind === 'stock_receipt' && result.expense) {
+    return `✅ Filed ${result.supplier} ${rm(result.total)} to ${result.expense} on the Management Report. Nothing in COGS.`
+  }
   if (result.kind === 'stock_receipt') {
     return `✅ Recorded ${result.supplier} ${rm(result.total)}: ${result.wrote} stock lines${result.photoSaved ? ' and the photo saved in Drive' : ''}.`
   }

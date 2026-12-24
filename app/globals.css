@@ -811,3 +811,9 @@ html[data-figures="hidden"] .tbl td[data-label="% of sales"] { filter: blur(7px)
 .new-item-form { display: grid; gap: 8px; margin-top: 10px; padding: 10px; border-radius: 12px; background: rgba(46,125,80,.06); }
 .new-item-form label { display: grid; gap: 3px; font-size: 12px; font-weight: 600; }
 .new-item-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+
+/* A bill's photo over the Approvals page. */
+.bill-view { width: min(760px, 94vw); max-height: 92vh; margin: auto; padding: 14px; border: 0; border-radius: 14px; overflow: auto; }
+.bill-view::backdrop { background: rgba(0,0,0,.6); }
+.bill-view .btnrow { position: sticky; top: 0; justify-content: flex-end; }
+.bill-view img { display: block; width: 100%; height: auto; margin-top: 10px; border-radius: 8px; }

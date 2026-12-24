@@ -6,6 +6,7 @@ import ApproveButtons from '@/app/_components/ApproveButtons'
 import { draftQuestions } from '@/lib/draft-question'
 import DraftAnswer from './DraftAnswer'
 import NotFood from './NotFood'
+import ViewBill from './ViewBill'
 import { categories } from '@/lib/expenses'
 
 export const dynamic = 'force-dynamic'
@@ -109,6 +110,9 @@ async function getHistory(): Promise<HistItem[]> {
     .slice(0, 30)
 }
 
+const RECENT_DAYS = 3
+const photoOf = (p: any): string | undefined => p?.storagePath || p?.storage_path || undefined
+
 export default async function Approvals() {
   const [allPending, allHistory, user] = await Promise.all([getPending(), getHistory(), getCurrentUser()])
   // Managers see bills only; owners see everything.
@@ -122,7 +126,21 @@ export default async function Approvals() {
     console.error('[CFO] could not work out bill questions:', e)
     return new Map()
   })
-  const lines = yes.some(p => p.agent_key === 'stock-receipt') ? (await categories()).map(c => c.name) : []
+  // Bills recorded in the last few days, so one approved by mistake can still be moved.
+  const { data: doneRows } = supabaseConfigured
+    ? await supabase.from('agent_actions').select('id, payload, result, decided_at').eq('agent_key', 'stock-receipt').eq('status', 'executed')
+      .gte('decided_at', new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString()).order('decided_at', { ascending: false }).limit(60)
+    : { data: [] }
+  const recent = (doneRows ?? []).filter(r => r.result?.kind === 'stock_receipt' && !r.result?.removed)
+  const lines = recent.length || yes.some(p => p.agent_key === 'stock-receipt') ? (await categories()).map(c => c.name) : []
+  // Photos are private, so each link only lasts an hour.
+  const paths = [...new Set([...yes, ...asking, ...recent].map(p => photoOf(p.payload)).filter((x): x is string => Boolean(x)))]
+  const { data: signed } = paths.length ? await supabase.storage.from('vault').createSignedUrls(paths, 3600) : { data: [] }
+  const view = (p: { payload: any }, name: string) => {
+    const url = signed?.find(s => s.path === photoOf(p.payload))?.signedUrl
+    const pdf = String(p.payload?.mime ?? '').includes('pdf')
+    return <ViewBill src={url && !pdf ? url : undefined} link={(pdf ? url : undefined) ?? p.payload?.driveLink ?? undefined} name={name} />
+  }
   // A possible duplicate shows both photos, NEW and EARLIER, side by side.
   const sign = async (path?: string) => (path ? (await supabase.storage.from('vault').createSignedUrl(path, 3600)).data?.signedUrl : undefined)
   const dupPics = new Map<number, { mine?: string; theirs?: string; link?: string }>()
@@ -152,6 +170,7 @@ export default async function Approvals() {
               From <b>{p.agent_key}</b> · sent {when(p.proposed_at)} · <b>expires {when(p.expires_at)}</b>
             </p>
             <div style={{ marginTop: 12 }}>
+              <div className="btnrow" style={{ marginBottom: 8 }}>{view(p, p.payload?.printed || p.payload?.merchant || 'bill')}</div>
               <ApproveButtons id={p.id} />
               {p.agent_key === 'stock-receipt' ? <NotFood id={p.id} categories={lines} usual={p.payload?.expense} /> : null}
             </div>
@@ -179,11 +198,31 @@ export default async function Approvals() {
                   </div>
                 ) : null}
                 <p className="ac-role">Sent {when(p.proposed_at)} · <b>expires {when(p.expires_at)}</b></p>
+                <div className="btnrow" style={{ margin: '8px 0' }}>{view(p, p.payload?.bill?.supplier || 'bill')}</div>
                 {q ? <DraftAnswer id={p.id} ask={q.ask} choices={q.choices} newItem={q.newItem} /> : <p className="ac-lastrun">Could not read the stock sheet just now. Refresh to try again.</p>}
               </div>
             )
           })}
         </>
+      ) : null}
+
+      {/* ---- Recorded lately: look again, or move a bill that isn't food ---- */}
+      {recent.length ? (
+        <details style={{ marginTop: 28 }}>
+          <summary className="rowlabel" style={{ cursor: 'pointer' }}>Recorded in the last {RECENT_DAYS} days ({recent.length}): fix a mistake</summary>
+          <p className="cap">Approved a bill that isn&apos;t food? Pick the expense and it moves out of the stock sheet and COGS, onto the Management Report.</p>
+          {recent.map(r => (
+            <div className="agent-card" key={r.id}>
+              <p className="ac-name">
+                <span>{[r.payload.printed || r.payload.supplier, r.payload.date, rm(Number(r.payload.total) || 0)].filter(Boolean).join(' · ')}</span>
+                <span className="pill executed">{r.payload.expenseOnly ? r.payload.expense || 'Others' : 'stock sheet'}</span>
+              </p>
+              <p className="ac-role">{(r.payload.lines ?? []).slice(0, 6).map((l: any) => (l.item && l.item !== '(not stock)' ? l.item : l.text)).join(', ')}</p>
+              <div className="btnrow" style={{ marginTop: 8 }}>{view(r, r.payload.printed || r.payload.supplier || 'bill')}</div>
+              <NotFood id={r.id} categories={lines} usual={r.payload.expense} />
+            </div>
+          ))}
+        </details>
       ) : null}
 
       {/* ---- Timed out: nothing was recorded ---- */}

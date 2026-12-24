@@ -78,7 +78,7 @@ export async function fileAsExpense(id: number, category: string): Promise<{ ok:
   const message = plain(await setBillCategory(id, line.name, by))
   revalidatePath('/approvals')
   revalidatePath('/')
-  return { ok: message.startsWith('📂'), message }
+  return { ok: /^(📂|✏️)/.test(message), message }
 }
 
 export async function rejectAction(id: number): Promise<{ ok: boolean; message: string }> {

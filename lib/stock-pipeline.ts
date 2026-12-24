@@ -429,7 +429,7 @@ async function loadReceipt(id: number) {
     .eq('id', id).eq('agent_key', 'stock-receipt').maybeSingle()
   if (!data || data.result?.removed) return null
   if (data.status === 'proposed' && new Date(data.expires_at).getTime() > Date.now()) return data
-  return data.status === 'executed' && data.payload?.expenseOnly ? data : null
+  return data.status === 'executed' && data.result?.kind === 'stock_receipt' ? data : null
 }
 
 // "Not food" on an Approve card, or "Change category": the expense lines to pick from.
@@ -444,12 +444,32 @@ export async function askBillCategory(id: number, chatId: number): Promise<strin
 }
 
 // The whole bill as one expense. On a waiting Approve card this is the owner's decision
-// and files it; on a bill already filed as an expense it moves it to the new line.
+// and files it; on a bill already filed as an expense it moves it to the new line; on one
+// already in the stock sheet it takes it out of there and COGS first.
 export async function setBillCategory(id: number, category: string, approverId: number | null): Promise<string> {
   const row = await loadReceipt(id)
   if (!row) return 'Already handled.'
   const p = row.payload
   const name = p.printed || p.supplier
+  if (row.status === 'executed' && !p.expenseOnly) {
+    const locked = p.date ? await lockedReason(ymOf(p.date)) : null
+    if (locked) return `${esc(locked)}. Not changed.`
+    // The expense goes in first under its own key, and comes back out if the sheet refuses.
+    const next = { ...p, key: `${p.key}-exp`, expense: category, expenseOnly: true, spikes: [], sheetPrices: {}, lines: (p.lines ?? []).map((l: any) => ({ ...l, item: NOT_STOCK })) }
+    const result = await recordExpenseBill(next)
+    if (result.kind !== 'stock_receipt') return 'Already moved.'
+    try {
+      await removeReceipt(p.key)
+    } catch (e) {
+      await dropAppCopies(next)
+      throw e
+    }
+    await dropAppCopies(p)
+    await supabase.from('agent_actions').update({ payload: next, result }).eq('id', id)
+    const prices = await dropPriceCards(p.key, approverId)
+    await rememberHabit(name, category).catch(() => {})
+    return `📂 ${esc(name)} ${rm(Number(p.total) || 0)} moved to ${esc(category)}, out of the stock sheet and COGS.${prices ? ' Its price-up card is closed too.' : ''}`
+  }
   if (row.status === 'executed') {
     const { data: moved, error } = await supabase.from('records').select('id, meta').eq('meta->>key', p.key).eq('meta->>source', 'stock-others').neq('status', 'reversed')
     if (error || !moved?.length) return 'Could not find that bill on the Management Report. Nothing changed.'
@@ -474,6 +494,18 @@ export async function setBillCategory(id: number, category: string, approverId: 
   if (!outcome.ok) return `⚠️ It could not be filed: ${esc(outcome.error ?? '')}. Send the bill again.`
   await rememberHabit(name, category).catch(() => {})
   return `📂 ${esc(name)} ${rm(Number(p.total) || 0)} filed to ${esc(category)}. Nothing in COGS.`
+}
+
+// Price-up cards still waiting from a bill that no longer counts: closed, prices untouched.
+async function dropPriceCards(key: string, approverId: number | null): Promise<number> {
+  const { data } = await supabase.from('agent_actions').select('id, idempotency_key, notify_chat_id, notify_message_id').eq('agent_key', 'stock-price').eq('status', 'proposed')
+  let closed = 0
+  for (const r of (data ?? []).filter(r => String(r.idempotency_key).startsWith(`stockprice:${key}:`))) {
+    if (!(await claim(r.id, approverId, 'rejected'))) continue
+    closed++
+    if (r.notify_chat_id && r.notify_message_id) await editMessageText(r.notify_chat_id, r.notify_message_id, '❌ Closed: the bill behind this price was taken out. The price is unchanged.')
+  }
+  return closed
 }
 
 // Where an invoice number has already been seen: recorded in the sheet, on an Approve
@@ -1184,6 +1216,7 @@ export async function undoBill(id: number): Promise<string> {
   const p = row.payload ?? {}
   const res = p.expenseOnly ? { removed: true } : await removeReceipt(p.key)
   await dropAppCopies(p)
+  await dropPriceCards(p.key, null)
   await dropFromDrive(p.driveId)
   await supabase.from('agent_actions').update({ result: { ...row.result, removed: true, removedAt: new Date().toISOString() } }).eq('id', id)
   return `↩️ Undone: ${p.printed || p.supplier} ${rm(Number(p.total) || 0)}${res.removed ? '' : ' (it was not in the stock sheet)'}. Send the bill again if it needs recording.`
